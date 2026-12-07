@@ -16,7 +16,7 @@ st.markdown(
 )
 
 st.sidebar.header("⚙️ Einstellungen")
-api_key = st.sidebar.text_input("Google Gemini API-Key:", type="password")
+api_key = st.secrets["GEMINI_API_KEY"]
 
 plz = st.sidebar.text_input("Deine Postleitzahl (PLZ):", value="44359", max_chars=5)
 radius = st.sidebar.slider("Umkreis für Angebote (km):", 1, 15, 3)
