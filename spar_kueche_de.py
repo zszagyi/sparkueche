@@ -1,7 +1,5 @@
-import base64
-import io
 import urllib.parse
-from openai import OpenAI
+from google import genai
 from PIL import Image
 import streamlit as st
 
@@ -17,9 +15,8 @@ st.markdown(
     " mit den besten **Supermarkt-Angeboten in deiner Nähe**!"
 )
 
-# --- SEITENLEISTE: EINSTELLUNGEN & PLZ-SUCHE ---
 st.sidebar.header("⚙️ Einstellungen")
-api_key = st.sidebar.text_input("OpenAI API-Key:", type="password")
+api_key = st.sidebar.text_input("Google Gemini API-Key:", type="password")
 
 plz = st.sidebar.text_input("Deine Postleitzahl (PLZ):", value="44359", max_chars=5)
 radius = st.sidebar.slider("Umkreis für Angebote (km):", 1, 15, 3)
@@ -38,14 +35,7 @@ ernaehrung = st.sidebar.selectbox(
     ],
 )
 
-
-# --- LOKALE SUPERMARKT-ANGEBOTE NACH PLZ ---
 def get_lokale_angebote(postleitzahl: str):
-  """
-    Im Live-Betrieb bindest du hier deine Scraper-Datenbank (PostgreSQL/SQLite)
-    oder eine Angebots-API (z.B. Marktguru / KaufDA) an.
-    Hier sind typische deutsche Supermarkt-Angebote als realistisches Beispiel hinterlegt.
-    """
   angebote_nach_plz = {
       "44359": [
           "Lidl (Mengeder Str.): Hähnchenbrustfilet (500g) - 3,99 € (statt 5,49 €)",
@@ -69,7 +59,6 @@ def get_lokale_angebote(postleitzahl: str):
       ],
   )
 
-
 aktuelle_angebote = get_lokale_angebote(plz)
 
 with st.sidebar.expander(
@@ -78,7 +67,6 @@ with st.sidebar.expander(
   for angebot in aktuelle_angebote:
     st.write(f"• {angebot}")
 
-# --- HAUPTBEREICH: KÜHLSCHRANK-INHALT & ZERO-WASTE ---
 col1, col2 = st.columns(2)
 
 with col1:
@@ -109,13 +97,6 @@ with col2:
       "halber Becher Schmand, 2 Tomaten",
   )
 
-
-def encode_image(image):
-  buffered = io.BytesIO()
-  image.save(buffered, format="JPEG")
-  return base64.b64encode(buffered.getvalue()).decode("utf-8")
-
-
 if "ergebnis" not in st.session_state:
   st.session_state.ergebnis = None
 if "einkaufsliste" not in st.session_state:
@@ -126,13 +107,16 @@ if st.button(
     use_container_width=True,
 ):
   if not api_key:
-    st.error("Bitte gib deinen OpenAI API-Key in der linken Seitenleiste ein!")
+    st.error(
+        "Bitte gib deinen kostenlosen Google Gemini API-Key in der linken"
+        " Seitenleiste ein!"
+    )
   else:
     with st.spinner(
-        f"Analysiere Kühlschrank & Supermarkt-Angebote für PLZ {plz}..."
+        f"Analysiere Vorräte & Supermarkt-Angebote für PLZ {plz}..."
     ):
       try:
-        client = OpenAI(api_key=api_key)
+        client = genai.Client(api_key=api_key)
         angebote_text = "\n".join(aktuelle_angebote)
 
         zero_waste_anweisung = ""
@@ -147,49 +131,42 @@ if st.button(
         prompt = f"""
                 Du bist ein erfahrener, sparsamer Familienkoch und Einkaufsplaner in Deutschland (PLZ: {plz}).
                 Deine Aufgabe: Erstelle einen abwechslungsreichen {tage}-Tage-Speiseplan (Hauptmahlzeiten) für {personen} Personen (Ernährungsweise: {ernaehrung}).
-
+                
                 KÜCHENSTIL & GESCHMACK:
                 - Plane beliebte, alltagstaugliche Gerichte für die deutsche Küche (z. B. Pfannengerichte, Aufläufe, Eintöpfe, Bratkartoffel-Variationen, Pasta, Geschnetzeltes), die jedem schmecken und ohne exotische Spezialzutaten auskommen.
-
-                VORHANDENE ZUTATEN ZU HAUSE (aus Foto und Text):
+                
+                VORHANDENE ZUTATEN ZU HAUSE (aus Text und eventuellem Foto):
                 {vorrat_text}
-
+                
                 AKTUELLE SUPERMARKT-ANGEBOTE IN DER NÄHE (PLZ {plz}, {radius} km Umkreis):
                 {angebote_text}
-
+                
                 {zero_waste_anweisung}
-
+                
                 Teile deine Antwort exakt durch dieses Trennzeichen in 2 Bereiche: `---LISTE_START---`
-
+                
                 TEIL 1 (Wochenplan & Spar-Analyse):
                 1. **Erkannte Vorräte zu Hause**
                 2. **{tage}-Tage-Wochenplan** (für jeden Tag eine kurze, knackige Zubereitungsanleitung in 2 Sätzen + Hinweis, welche Angebots- oder Vorratszutaten genutzt werden)
                 3. **♻️ Zero-Waste-Bilanz** (wie wurden angebrochene Packungen komplett aufgebraucht?)
                 4. **💰 Geschätzte Ersparnis** in dieser Woche in Euro.
-
+                
                 Schreibe hier exakt das Trennzeichen: ---LISTE_START---
-
+                
                 TEIL 2 (Kompakte Einkaufsliste fürs Handy):
                 Sortiere die Liste übersichtlich nach Supermärkten (z. B. Lidl, Aldi, Rewe). Nutze Checkboxen (☐), schreibe nur das auf, was wirklich gekauft werden muss, und nenne den Angebotspreis!
                 """
 
-        messages_content = [{"type": "text", "text": prompt}]
-
+        contents = [prompt]
         if uploaded_file is not None:
           image = Image.open(uploaded_file)
-          base64_image = encode_image(image)
-          messages_content.append({
-              "type": "image_url",
-              "image_url": {"url": f"data:image/jpeg;base64,{base64_image}"},
-          })
+          contents.append(image)
 
-        response = client.chat.completions.create(
-            model="gpt-4o",
-            messages=[{"role": "user", "content": messages_content}],
-            max_tokens=1500,
+        response = client.models.generate_content(
+            model="gemini-2.5-flash", contents=contents
         )
 
-        volle_antwort = response.choices[0].message.content
+        volle_antwort = response.text
 
         if "---LISTE_START---" in volle_antwort:
           teile = volle_antwort.split("---LISTE_START---")
@@ -202,7 +179,6 @@ if st.button(
       except Exception as e:
         st.error(f"Es ist ein Fehler aufgetreten: {e}")
 
-# --- ERGEBNISSE & WHATSAPP-VERSAND ---
 if st.session_state.ergebnis:
   st.divider()
   res_col1, res_col2 = st.columns([2, 1])
