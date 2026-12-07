@@ -163,7 +163,7 @@ if st.button(
           contents.append(image)
 
         response = client.models.generate_content(
-            model="gemini-2.5-flash", contents=contents
+            model="gemini-2.5-flash-lite", contents=contents
         )
 
         volle_antwort = response.text
