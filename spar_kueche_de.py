@@ -1,0 +1,239 @@
+import base64
+import io
+import urllib.parse
+from openai import OpenAI
+from PIL import Image
+import streamlit as st
+
+st.set_page_config(
+    page_title="SparKüche PRO – Wochenplaner & Angebots-Finder",
+    page_icon="🛒",
+    layout="wide",
+)
+
+st.title("🛒 SparKüche PRO – Dein smarter Wochenplaner & Reste-Retter")
+st.markdown(
+    "Plane deine Woche mit dem, was du noch im Kühlschrank hast – kombiniert"
+    " mit den besten **Supermarkt-Angeboten in deiner Nähe**!"
+)
+
+# --- SEITENLEISTE: EINSTELLUNGEN & PLZ-SUCHE ---
+st.sidebar.header("⚙️ Einstellungen")
+api_key = st.sidebar.text_input("OpenAI API-Key:", type="password")
+
+plz = st.sidebar.text_input("Deine Postleitzahl (PLZ):", value="44359", max_chars=5)
+radius = st.sidebar.slider("Umkreis für Angebote (km):", 1, 15, 3)
+
+personen = st.sidebar.number_input(
+    "Für wie viele Personen?", min_value=1, max_value=10, value=2
+)
+tage = st.sidebar.slider("Für wie viele Tage planen?", 3, 7, 5)
+ernaehrung = st.sidebar.selectbox(
+    "Ernährungsweise / Vorlieben:",
+    [
+        "Klassisch / Hausmannskost",
+        "Vegetarisch",
+        "Schnelle Küche (max. 30 Min.)",
+        "Laktosefrei",
+    ],
+)
+
+
+# --- LOKALE SUPERMARKT-ANGEBOTE NACH PLZ ---
+def get_lokale_angebote(postleitzahl: str):
+  """
+    Im Live-Betrieb bindest du hier deine Scraper-Datenbank (PostgreSQL/SQLite)
+    oder eine Angebots-API (z.B. Marktguru / KaufDA) an.
+    Hier sind typische deutsche Supermarkt-Angebote als realistisches Beispiel hinterlegt.
+    """
+  angebote_nach_plz = {
+      "44359": [
+          "Lidl (Mengeder Str.): Hähnchenbrustfilet (500g) - 3,99 € (statt 5,49 €)",
+          "Lidl (Mengeder Str.): Frischer Brokkoli (500g) - 0,99 €",
+          "Lidl (Mengeder Str.): Schlagsahne (200g) - 0,69 €",
+          "Aldi Nord (Siegburgstr.): Barilla Pasta (500g) - 0,89 €",
+          "Aldi Nord (Siegburgstr.): Passierte Tomaten (500g) - 0,69 €",
+          "Rewe (Castroper Str.): Rinderhackfleisch (400g) - 2,79 €",
+          "Rewe (Castroper Str.): Geriebener Gouda (250g) - 1,49 €",
+          "Netto Marken-Discount: Speisekartoffeln (2,5 kg Sack) - 1,99 €",
+      ]
+  }
+  return angebote_nach_plz.get(
+      postleitzahl,
+      [
+          f"Lidl (Region {postleitzahl}): Hähnchenbrustfilet (500g) - 3,99 €",
+          f"Aldi (Region {postleitzahl}): Spaghetti (500g) - 0,79 €",
+          f"Rewe (Region {postleitzahl}): Gemischtes Hackfleisch (500g) - 2,99 €",
+          f"Edeka (Region {postleitzahl}): Frischer Blattspinat (300g) - 1,29 €",
+          f"Netto (Region {postleitzahl}): Kartoffeln vorwiegend festkochend (2,5 kg) - 1,99 €",
+      ],
+  )
+
+
+aktuelle_angebote = get_lokale_angebote(plz)
+
+with st.sidebar.expander(
+    f"📍 Aktuelle Angebote in {plz} ({radius} km Umkreis)", expanded=True
+):
+  for angebot in aktuelle_angebote:
+    st.write(f"• {angebot}")
+
+# --- HAUPTBEREICH: KÜHLSCHRANK-INHALT & ZERO-WASTE ---
+col1, col2 = st.columns(2)
+
+with col1:
+  st.subheader("📸 1. Was ist noch zu Hause?")
+  uploaded_file = st.file_uploader(
+      "Foto vom offenen Kühlschrank hochladen (optional):",
+      type=["jpg", "jpeg", "png"],
+  )
+  vorrat_text = st.text_area(
+      "Oder schreibe auf, was noch im Kühlschrank / Vorratsschrank liegt:",
+      "3 Eier, ein halber Becher Schmand, 1 Zwiebel, Knoblauch, Reis, etwas Milch",
+      height=100,
+  )
+
+with col2:
+  st.subheader("♻️ 2. Zero-Waste (Reste-Retter) Modus")
+  zero_waste_aktiv = st.checkbox(
+      "Strikten Reste-Retter-Modus aktivieren",
+      value=True,
+      help=(
+          "Wenn für ein Rezept z.B. nur ein halber Becher Sahne oder ein Teil"
+          " eines 2,5-kg-Kartoffelsacks gebraucht wird, plant die KI automatisch"
+          " ein zweites Gericht für die Reste ein!"
+      ),
+  )
+  ablaufende_zutaten = st.text_input(
+      "Zutaten, die dringend weg müssen (höchste Priorität!):",
+      "halber Becher Schmand, 2 Tomaten",
+  )
+
+
+def encode_image(image):
+  buffered = io.BytesIO()
+  image.save(buffered, format="JPEG")
+  return base64.b64encode(buffered.getvalue()).decode("utf-8")
+
+
+if "ergebnis" not in st.session_state:
+  st.session_state.ergebnis = None
+if "einkaufsliste" not in st.session_state:
+  st.session_state.einkaufsliste = ""
+
+if st.button(
+    "🚀 Wochenplan, Zero-Waste-Check & Einkaufsliste erstellen",
+    use_container_width=True,
+):
+  if not api_key:
+    st.error("Bitte gib deinen OpenAI API-Key in der linken Seitenleiste ein!")
+  else:
+    with st.spinner(
+        f"Analysiere Kühlschrank & Supermarkt-Angebote für PLZ {plz}..."
+    ):
+      try:
+        client = OpenAI(api_key=api_key)
+        angebote_text = "\n".join(aktuelle_angebote)
+
+        zero_waste_anweisung = ""
+        if zero_waste_aktiv:
+          zero_waste_anweisung = f"""
+                    STRIKTE ZERO-WASTE-REGELN:
+                    - Verbrauche mit höchster Priorität die bald ablaufenden Zutaten: {ablaufende_zutaten}!
+                    - Wenn aus einer gekauften Angebotspackung (z. B. 2,5 kg Kartoffeln, 500g Hähnchenbrust oder 200g Sahne) nach einem Gericht noch etwas übrig bleibt, MUSST du zwingend ein zweites Gericht in dieser Woche einplanen, damit nichts im Müll landet!
+                    - Kennzeichne im Wochenplan deutlich, wo Reste verwertet werden (z. B. [♻️ Reste-Verwertung: nutzt die restliche Sahne von Tag 2]).
+                    """
+
+        prompt = f"""
+                Du bist ein erfahrener, sparsamer Familienkoch und Einkaufsplaner in Deutschland (PLZ: {plz}).
+                Deine Aufgabe: Erstelle einen abwechslungsreichen {tage}-Tage-Speiseplan (Hauptmahlzeiten) für {personen} Personen (Ernährungsweise: {ernaehrung}).
+
+                KÜCHENSTIL & GESCHMACK:
+                - Plane beliebte, alltagstaugliche Gerichte für die deutsche Küche (z. B. Pfannengerichte, Aufläufe, Eintöpfe, Bratkartoffel-Variationen, Pasta, Geschnetzeltes), die jedem schmecken und ohne exotische Spezialzutaten auskommen.
+
+                VORHANDENE ZUTATEN ZU HAUSE (aus Foto und Text):
+                {vorrat_text}
+
+                AKTUELLE SUPERMARKT-ANGEBOTE IN DER NÄHE (PLZ {plz}, {radius} km Umkreis):
+                {angebote_text}
+
+                {zero_waste_anweisung}
+
+                Teile deine Antwort exakt durch dieses Trennzeichen in 2 Bereiche: `---LISTE_START---`
+
+                TEIL 1 (Wochenplan & Spar-Analyse):
+                1. **Erkannte Vorräte zu Hause**
+                2. **{tage}-Tage-Wochenplan** (für jeden Tag eine kurze, knackige Zubereitungsanleitung in 2 Sätzen + Hinweis, welche Angebots- oder Vorratszutaten genutzt werden)
+                3. **♻️ Zero-Waste-Bilanz** (wie wurden angebrochene Packungen komplett aufgebraucht?)
+                4. **💰 Geschätzte Ersparnis** in dieser Woche in Euro.
+
+                Schreibe hier exakt das Trennzeichen: ---LISTE_START---
+
+                TEIL 2 (Kompakte Einkaufsliste fürs Handy):
+                Sortiere die Liste übersichtlich nach Supermärkten (z. B. Lidl, Aldi, Rewe). Nutze Checkboxen (☐), schreibe nur das auf, was wirklich gekauft werden muss, und nenne den Angebotspreis!
+                """
+
+        messages_content = [{"type": "text", "text": prompt}]
+
+        if uploaded_file is not None:
+          image = Image.open(uploaded_file)
+          base64_image = encode_image(image)
+          messages_content.append({
+              "type": "image_url",
+              "image_url": {"url": f"data:image/jpeg;base64,{base64_image}"},
+          })
+
+        response = client.chat.completions.create(
+            model="gpt-4o",
+            messages=[{"role": "user", "content": messages_content}],
+            max_tokens=1500,
+        )
+
+        volle_antwort = response.choices[0].message.content
+
+        if "---LISTE_START---" in volle_antwort:
+          teile = volle_antwort.split("---LISTE_START---")
+          st.session_state.ergebnis = teile[0].strip()
+          st.session_state.einkaufsliste = teile[1].strip()
+        else:
+          st.session_state.ergebnis = volle_antwort
+          st.session_state.einkaufsliste = volle_antwort
+
+      except Exception as e:
+        st.error(f"Es ist ein Fehler aufgetreten: {e}")
+
+# --- ERGEBNISSE & WHATSAPP-VERSAND ---
+if st.session_state.ergebnis:
+  st.divider()
+  res_col1, res_col2 = st.columns([2, 1])
+
+  with res_col1:
+    st.subheader("🍽️ Dein persönlicher Wochenplan & Zero-Waste-Check")
+    st.markdown(st.session_state.ergebnis)
+
+  with res_col2:
+    st.subheader("📱 3. Einkaufsliste aufs Handy senden")
+    st.info(
+        "Schicke dir oder deinem Partner die fertige Einkaufsliste mit einem"
+        " Klick per WhatsApp!"
+    )
+    st.text_area(
+        "Fertige Einkaufsliste:",
+        value=st.session_state.einkaufsliste,
+        height=300,
+    )
+
+    whatsapp_text = urllib.parse.quote(
+        f"🛒 *Wochen-Einkaufsliste (PLZ {plz}):*\n\n{st.session_state.einkaufsliste}"
+    )
+    whatsapp_url = f"https://whatsapp.com{whatsapp_text}"
+
+    st.markdown(
+        f'<a href="{whatsapp_url}" target="_blank">'
+        '<button style="width:100%; height:50px; background-color:#25D366;'
+        " color:white; border:none; border-radius:8px; font-size:18px;"
+        ' font-weight:bold; cursor:pointer;">'
+        "📲 Jetzt per WhatsApp senden"
+        "</button></a>",
+        unsafe_allow_html=True,
+    )
