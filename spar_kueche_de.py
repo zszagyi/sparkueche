@@ -13,12 +13,9 @@ st.set_page_config(
 st.markdown(
     """
 <style>
-    /* Gesamter Hintergrund leicht warm/cremig */
     .stApp {
         background-color: #F7F9F7;
     }
-    
-    /* Dekoratives Header-Banner */
     .hero-banner {
         background: linear-gradient(135deg, #1B5E20 0%, #43A047 60%, #81C784 100%);
         padding: 2rem 2.5rem;
@@ -39,8 +36,6 @@ st.markdown(
         margin-top: 0.5rem;
         margin-bottom: 0;
     }
-
-    /* Schöne Karten-Container */
     .styled-card {
         background-color: #FFFFFF;
         padding: 1.5rem;
@@ -57,8 +52,6 @@ st.markdown(
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
         margin-bottom: 1rem;
     }
-
-    /* Haupt-Button Styling */
     div.stButton > button:first-child {
         background: linear-gradient(90deg, #FF6F00 0%, #FF8F00 100%);
         color: white;
@@ -75,14 +68,10 @@ st.markdown(
         box-shadow: 0 6px 20px rgba(255, 111, 0, 0.45);
         background: linear-gradient(90deg, #E65100 0%, #FF6F00 100%);
     }
-
-    /* Seitenleiste farblich absetzen */
     section[data-testid="stSidebar"] {
         background-color: #EDF5EE;
         border-right: 1px solid #C8E6C9;
     }
-
-    /* Ergebnis-Box */
     .result-box {
         background-color: #FFFFFF;
         padding: 2rem;
@@ -131,6 +120,7 @@ ernaehrung = st.sidebar.selectbox(
     ],
 )
 
+
 # --- LOKALE SUPERMARKT-ANGEBOTE NACH PLZ ---
 def get_lokale_angebote(postleitzahl: str):
   angebote_nach_plz = {
@@ -155,6 +145,7 @@ def get_lokale_angebote(postleitzahl: str):
           f"Netto (Region {postleitzahl}): Kartoffeln vorwiegend festkochend (2,5 kg) – 1,99 €",
       ],
   )
+
 
 aktuelle_angebote = get_lokale_angebote(plz)
 
@@ -272,7 +263,10 @@ if st.button(
             - Liste bei JEDEM Tag exakt auf, welche Zutaten und wie viel Gramm / Milliliter / Stück davon für {personen} Personen benötigt werden (z. B. "250g Hähnchenbrust, 150g Reis, 100g Schmand").
             - Berechne für JEDES Gericht den realistischen Gesamtpreis (in €) sowie den Preis pro Portion (in €) basierend auf den Supermarkt-Angebotspreisen und anteiligen Kosten für Vorräte!
             
-            Teile deine Antwort exakt durch dieses Trennzeichen in 2 Bereiche: `---LISTE_START---`
+            Teile deine Antwort exakt durch dieses Trennzeichen in 2 Bereiche: ---LISTE_START---
             
             TEIL 1 (Wochenplan, Mengen & Preiskalkulation):
             1. ### 🧊 Erkannte Vorräte zu Hause
+            (aus allen Fotos und dem Text zusammengefasst)
+            2. ### 📅 Dein {tage}-Tage-Wochenplan
+            Strukturiere jeden Tag genau so mit einer Trennlinie --- zwischen den Tagen:
