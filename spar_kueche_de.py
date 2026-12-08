@@ -197,12 +197,6 @@ if "besucher_gezaehlt" not in st.session_state:
 st.sidebar.divider()
 st.sidebar.caption(f"👁️ Seitenaufrufe gesamt: **{szamlalo['db']}**")
 
-
-st.sidebar.divider()
-st.sidebar.caption(
-    f"👁️ Seitenaufrufe gesamt: **{st.session_state.get('besucher_zahl', '–')}**"
-)
-
 col1, col2 = st.columns(2)
 with col1:
   st.subheader("📸 1. Was ist noch zu Hause?")
