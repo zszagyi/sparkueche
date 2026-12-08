@@ -15,9 +15,11 @@ st.markdown(
     " mit den besten **Supermarkt-Angeboten in deiner Nähe**!"
 )
 
-st.sidebar.header("⚙️ Einstellungen")
+# API-Key sicher aus den Streamlit Secrets laden
 api_key = st.secrets["GEMINI_API_KEY"]
 
+# --- SEITENLEISTE: EINSTELLUNGEN & PLZ-SUCHE ---
+st.sidebar.header("⚙️ Einstellungen")
 plz = st.sidebar.text_input("Deine Postleitzahl (PLZ):", value="44359", max_chars=5)
 radius = st.sidebar.slider("Umkreis für Angebote (km):", 1, 15, 3)
 
@@ -35,6 +37,7 @@ ernaehrung = st.sidebar.selectbox(
     ],
 )
 
+# --- LOKALE SUPERMARKT-ANGEBOTE NACH PLZ ---
 def get_lokale_angebote(postleitzahl: str):
   angebote_nach_plz = {
       "44359": [
@@ -67,16 +70,26 @@ with st.sidebar.expander(
   for angebot in aktuelle_angebote:
     st.write(f"• {angebot}")
 
+# --- HAUPTBEREICH: MEHRERE FOTOS & ZERO-WASTE ---
 col1, col2 = st.columns(2)
 
 with col1:
   st.subheader("📸 1. Was ist noch zu Hause?")
-  uploaded_file = st.file_uploader(
-      "Foto vom offenen Kühlschrank hochladen (optional):",
+  uploaded_files = st.file_uploader(
+      "Fotos vom Kühlschrank, Vorratsschrank oder Kassenbon hochladen (mehrere"
+      " möglich):",
       type=["jpg", "jpeg", "png"],
+      accept_multiple_files=True,
   )
+  if uploaded_files:
+    st.caption(f"✅ {len(uploaded_files)} Foto(s) ausgewählt")
+    img_cols = st.columns(min(len(uploaded_files), 3))
+    for idx, file in enumerate(uploaded_files):
+      with img_cols[idx % 3]:
+        st.image(file, use_container_width=True)
+
   vorrat_text = st.text_area(
-      "Oder schreibe auf, was noch im Kühlschrank / Vorratsschrank liegt:",
+      "Zusätzlich aufschreiben, was noch da ist (optional):",
       "3 Eier, ein halber Becher Schmand, 1 Zwiebel, Knoblauch, Reis, etwas Milch",
       height=100,
   )
@@ -103,88 +116,91 @@ if "einkaufsliste" not in st.session_state:
   st.session_state.einkaufsliste = ""
 
 if st.button(
-    "🚀 Wochenplan, Zero-Waste-Check & Einkaufsliste erstellen",
+    "🚀 Wochenplan, Mengen, Preise & Einkaufsliste erstellen",
     use_container_width=True,
 ):
-  if not api_key:
-    st.error(
-        "Bitte gib deinen kostenlosen Google Gemini API-Key in der linken"
-        " Seitenleiste ein!"
-    )
-  else:
-    with st.spinner(
-        f"Analysiere Vorräte & Supermarkt-Angebote für PLZ {plz}..."
-    ):
-      try:
-        client = genai.Client(api_key=api_key)
-        angebote_text = "\n".join(aktuelle_angebote)
+  with st.spinner(
+      f"Analysiere alle Fotos, Vorräte & Supermarkt-Angebote für PLZ {plz}..."
+  ):
+    try:
+      client = genai.Client(api_key=api_key)
+      angebote_text = "\n".join(aktuelle_angebote)
 
-        zero_waste_anweisung = ""
-        if zero_waste_aktiv:
-          zero_waste_anweisung = f"""
-                    STRIKTE ZERO-WASTE-REGELN:
-                    - Verbrauche mit höchster Priorität die bald ablaufenden Zutaten: {ablaufende_zutaten}!
-                    - Wenn aus einer gekauften Angebotspackung (z. B. 2,5 kg Kartoffeln, 500g Hähnchenbrust oder 200g Sahne) nach einem Gericht noch etwas übrig bleibt, MUSST du zwingend ein zweites Gericht in dieser Woche einplanen, damit nichts im Müll landet!
-                    - Kennzeichne im Wochenplan deutlich, wo Reste verwertet werden (z. B. [♻️ Reste-Verwertung: nutzt die restliche Sahne von Tag 2]).
-                    """
-
-        prompt = f"""
-                Du bist ein erfahrener, sparsamer Familienkoch und Einkaufsplaner in Deutschland (PLZ: {plz}).
-                Deine Aufgabe: Erstelle einen abwechslungsreichen {tage}-Tage-Speiseplan (Hauptmahlzeiten) für {personen} Personen (Ernährungsweise: {ernaehrung}).
-                
-                KÜCHENSTIL & GESCHMACK:
-                - Plane beliebte, alltagstaugliche Gerichte für die deutsche Küche (z. B. Pfannengerichte, Aufläufe, Eintöpfe, Bratkartoffel-Variationen, Pasta, Geschnetzeltes), die jedem schmecken und ohne exotische Spezialzutaten auskommen.
-                
-                VORHANDENE ZUTATEN ZU HAUSE (aus Text und eventuellem Foto):
-                {vorrat_text}
-                
-                AKTUELLE SUPERMARKT-ANGEBOTE IN DER NÄHE (PLZ {plz}, {radius} km Umkreis):
-                {angebote_text}
-                
-                {zero_waste_anweisung}
-                
-                Teile deine Antwort exakt durch dieses Trennzeichen in 2 Bereiche: `---LISTE_START---`
-                
-                TEIL 1 (Wochenplan & Spar-Analyse):
-                1. **Erkannte Vorräte zu Hause**
-                2. **{tage}-Tage-Wochenplan** (für jeden Tag eine kurze, knackige Zubereitungsanleitung in 2 Sätzen + Hinweis, welche Angebots- oder Vorratszutaten genutzt werden)
-                3. **♻️ Zero-Waste-Bilanz** (wie wurden angebrochene Packungen komplett aufgebraucht?)
-                4. **💰 Geschätzte Ersparnis** in dieser Woche in Euro.
-                
-                Schreibe hier exakt das Trennzeichen: ---LISTE_START---
-                
-                TEIL 2 (Kompakte Einkaufsliste fürs Handy):
-                Sortiere die Liste übersichtlich nach Supermärkten (z. B. Lidl, Aldi, Rewe). Nutze Checkboxen (☐), schreibe nur das auf, was wirklich gekauft werden muss, und nenne den Angebotspreis!
+      zero_waste_anweisung = ""
+      if zero_waste_aktiv:
+        zero_waste_anweisung = f"""
+                STRIKTE ZERO-WASTE-REGELN:
+                - Verbrauche mit höchster Priorität die bald ablaufenden Zutaten: {ablaufende_zutaten}!
+                - Wenn aus einer gekauften Angebotspackung (z. B. 2,5 kg Kartoffeln, 500g Hähnchenbrust oder 200g Sahne) nach einem Gericht noch etwas übrig bleibt, MUSST du zwingend ein zweites Gericht in dieser Woche einplanen, damit nichts im Müll landet!
+                - Kennzeichne im Wochenplan deutlich, wo Reste verwertet werden (z. B. [♻️ Reste-Verwertung: nutzt die restliche Sahne von Tag 2]).
                 """
 
-        contents = [prompt]
-        if uploaded_file is not None:
-          image = Image.open(uploaded_file)
+      prompt = f"""
+            Du bist ein erfahrener, sparsamer Familienkoch, Ernährungsberater und Einkaufsplaner in Deutschland (PLZ: {plz}).
+            Deine Aufgabe: Erstelle einen abwechslungsreichen {tage}-Tage-Speiseplan (Hauptmahlzeiten) für {personen} Personen (Ernährungsweise: {ernaehrung}).
+            
+            KÜCHENSTIL & GESCHMACK:
+            - Plane beliebte, alltagstaugliche Gerichte für die deutsche Küche (z. B. Pfannengerichte, Aufläufe, Eintöpfe, Bratkartoffel-Variationen, Pasta, Geschnetzeltes), die jedem schmecken und ohne exotische Spezialzutaten auskommen.
+            
+            VORHANDENE ZUTATEN ZU HAUSE (aus allen hochgeladenen Fotos und dem Text):
+            {vorrat_text}
+            
+            AKTUELLE SUPERMARKT-ANGEBOTE IN DER NÄHE (PLZ {plz}, {radius} km Umkreis):
+            {angebote_text}
+            
+            {zero_waste_anweisung}
+            
+            WICHTIGE VORGABEN FÜR MENGEN UND PREISE BEI JEDEM GERICHT:
+            - Liste bei JEDEM Tag exakt auf, welche Zutaten und wie viel Gramm / Milliliter / Stück davon für {personen} Personen benötigt werden (z. B. "250g Hähnchenbrust, 150g Reis, 100g Schmand").
+            - Berechne für JEDES Gericht den realistischen Gesamtpreis (in €) sowie den Preis pro Portion (in €) basierend auf den Supermarkt-Angebotspreisen und anteiligen Kosten für Vorräte!
+            
+            Teile deine Antwort exakt durch dieses Trennzeichen in 2 Bereiche: `---LISTE_START---`
+            
+            TEIL 1 (Wochenplan, Mengen & Preiskalkulation):
+            1. **Erkannte Vorräte zu Hause** (aus allen Fotos und dem Text zusammengefasst)
+            2. **{tage}-Tage-Wochenplan** – Strukturiere jeden Tag genau so:
+               * **Tag X: [Name des Gerichts]** | 💰 **Gesamtpreis: ca. X,XX €** (ca. X,XX € pro Person)
+               * **Zutaten & Mengen ({personen} Pers.):** [Exakte Liste mit Gramm/ml/Stück]
+               * **Zubereitung:** [Kurze Anleitung in 2–3 Sätzen + Hinweis auf genutzte Angebots-/Reste-Zutaten]
+            3. **♻️ Zero-Waste-Bilanz** (wie wurden angebrochene Packungen komplett aufgebraucht?)
+            4. **💰 Wochen-Gesamtkosten & Ersparnis** in Euro.
+            
+            Schreibe hier exakt das Trennzeichen: ---LISTE_START---
+            
+            TEIL 2 (Kompakte Einkaufsliste fürs Handy):
+            Sortiere die Liste übersichtlich nach Supermärkten (z. B. Lidl, Aldi, Rewe). Nutze Checkboxen (☐), schreibe nur das auf, was wirklich gekauft werden muss (inkl. benötigter Packungsgröße), und nenne den Angebotspreis!
+            """
+
+      contents = [prompt]
+      if uploaded_files:
+        for file in uploaded_files:
+          image = Image.open(file)
           contents.append(image)
 
-        response = client.models.generate_content(
-            model="gemini-3.5-flash-lite", contents=contents
-        )
+      response = client.models.generate_content(
+          model="gemini-2.5-flash-lite", contents=contents
+      )
 
-        volle_antwort = response.text
+      volle_antwort = response.text
 
-        if "---LISTE_START---" in volle_antwort:
-          teile = volle_antwort.split("---LISTE_START---")
-          st.session_state.ergebnis = teile[0].strip()
-          st.session_state.einkaufsliste = teile[1].strip()
-        else:
-          st.session_state.ergebnis = volle_antwort
-          st.session_state.einkaufsliste = volle_antwort
+      if "---LISTE_START---" in volle_antwort:
+        teile = volle_antwort.split("---LISTE_START---")
+        st.session_state.ergebnis = teile[0].strip()
+        st.session_state.einkaufsliste = teile[1].strip()
+      else:
+        st.session_state.ergebnis = volle_antwort
+        st.session_state.einkaufsliste = volle_antwort
 
-      except Exception as e:
-        st.error(f"Es ist ein Fehler aufgetreten: {e}")
+    except Exception as e:
+      st.error(f"Es ist ein Fehler aufgetreten: {e}")
 
+# --- ERGEBNISSE & WHATSAPP-VERSAND ---
 if st.session_state.ergebnis:
   st.divider()
   res_col1, res_col2 = st.columns([2, 1])
 
   with res_col1:
-    st.subheader("🍽️ Dein persönlicher Wochenplan & Zero-Waste-Check")
+    st.subheader("🍽️ Dein persönlicher Wochenplan, Mengen & Preiskalkulation")
     st.markdown(st.session_state.ergebnis)
 
   with res_col2:
