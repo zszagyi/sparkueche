@@ -90,7 +90,11 @@ with col1:
 
   vorrat_text = st.text_area(
       "Zusätzlich aufschreiben, was noch da ist (optional):",
-      "3 Eier, ein halber Becher Schmand, 1 Zwiebel, Knoblauch, Reis, etwas Milch",
+      value="",
+      placeholder=(
+          "z. B. 3 Eier, ein halber Becher Schmand, 1 Zwiebel, Knoblauch, Reis,"
+          " etwas Milch"
+      ),
       height=100,
   )
 
@@ -106,8 +110,9 @@ with col2:
       ),
   )
   ablaufende_zutaten = st.text_input(
-      "Zutaten, die dringend weg müssen (höchste Priorität!):",
-      "halber Becher Schmand, 2 Tomaten",
+      "Zutaten, die dringend weg müssen (optional):",
+      value="",
+      placeholder="z. B. halber Becher Schmand, 2 Tomaten",
   )
 
 if "ergebnis" not in st.session_state:
@@ -126,12 +131,27 @@ if st.button(
       client = genai.Client(api_key=api_key)
       angebote_text = "\n".join(aktuelle_angebote)
 
+      vorrat_info = (
+          vorrat_text.strip()
+          if vorrat_text.strip()
+          else (
+              "Keine zusätzlichen Text-Vorräte angegeben (nutze nur eventuelle"
+              " Fotos oder plane direkt mit den Supermarkt-Angeboten)."
+          )
+      )
+
       zero_waste_anweisung = ""
       if zero_waste_aktiv:
+        prioritaet_zeile = ""
+        if ablaufende_zutaten.strip():
+          prioritaet_zeile = (
+              "- Verbrauche mit höchster Priorität diese bald ablaufenden"
+              f" Zutaten: {ablaufende_zutaten.strip()}!\n"
+          )
+
         zero_waste_anweisung = f"""
                 STRIKTE ZERO-WASTE-REGELN:
-                - Verbrauche mit höchster Priorität die bald ablaufenden Zutaten: {ablaufende_zutaten}!
-                - Wenn aus einer gekauften Angebotspackung (z. B. 2,5 kg Kartoffeln, 500g Hähnchenbrust oder 200g Sahne) nach einem Gericht noch etwas übrig bleibt, MUSST du zwingend ein zweites Gericht in dieser Woche einplanen, damit nichts im Müll landet!
+                {prioritaet_zeile}- Wenn aus einer gekauften Angebotspackung (z. B. 2,5 kg Kartoffeln, 500g Hähnchenbrust oder 200g Sahne) nach einem Gericht noch etwas übrig bleibt, MUSST du zwingend ein zweites Gericht einplanen (sofern mehr als 1 Tag geplant wird), damit nichts im Müll landet!
                 - Kennzeichne im Wochenplan deutlich, wo Reste verwertet werden (z. B. [♻️ Reste-Verwertung: nutzt die restliche Sahne von Tag 2]).
                 """
 
@@ -142,8 +162,9 @@ if st.button(
             KÜCHENSTIL & GESCHMACK:
             - Plane beliebte, alltagstaugliche Gerichte für die deutsche Küche (z. B. Pfannengerichte, Aufläufe, Eintöpfe, Bratkartoffel-Variationen, Pasta, Geschnetzeltes), die jedem schmecken und ohne exotische Spezialzutaten auskommen.
             
-            VORHANDENE ZUTATEN ZU HAUSE (aus allen hochgeladenen Fotos und dem Text):
-            {vorrat_text}
+            VORHANDENE ZUTATEN ZU HAUSE:
+            - Textangabe: {vorrat_info}
+            - Fotos: Falls Fotos hochgeladen wurden, erkenne alle sichtbaren Lebensmittel daraus und nutze sie vorrangig. Falls weder Fotos noch Textvorräte vorhanden sind, erfinde KEINE Vorräte, sondern plane komplett mit den Supermarkt-Angeboten!
             
             AKTUELLE SUPERMARKT-ANGEBOTE IN DER NÄHE (PLZ {plz}, {radius} km Umkreis):
             {angebote_text}
@@ -157,7 +178,7 @@ if st.button(
             Teile deine Antwort exakt durch dieses Trennzeichen in 2 Bereiche: `---LISTE_START---`
             
             TEIL 1 (Wochenplan, Mengen & Preiskalkulation):
-            1. **Erkannte Vorräte zu Hause** (aus allen Fotos und dem Text zusammengefasst)
+            1. **Erkannte Vorräte zu Hause** (aus Fotos und Text zusammengefasst – oder Hinweis, dass direkt mit den Angeboten geplant wurde)
             2. **{tage}-Tage-Wochenplan** – Strukturiere jeden Tag genau so:
                * **Tag X: [Name des Gerichts]** | 💰 **Gesamtpreis: ca. X,XX €** (ca. X,XX € pro Person)
                * **Zutaten & Mengen ({personen} Pers.):** [Exakte Liste mit Gramm/ml/Stück]
@@ -217,15 +238,4 @@ if st.session_state.ergebnis:
 
     whatsapp_text = urllib.parse.quote(
         f"🛒 *Wochen-Einkaufsliste (PLZ {plz}):*\n\n{st.session_state.einkaufsliste}"
-    )
-    whatsapp_url = f"https://whatsapp.com{whatsapp_text}"
-
-    st.markdown(
-        f'<a href="{whatsapp_url}" target="_blank">'
-        '<button style="width:100%; height:50px; background-color:#25D366;'
-        " color:white; border:none; border-radius:8px; font-size:18px;"
-        ' font-weight:bold; cursor:pointer;">'
-        "📲 Jetzt per WhatsApp senden"
-        "</button></a>",
-        unsafe_allow_html=True,
     )
