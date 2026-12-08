@@ -36,7 +36,6 @@ ernaehrung = st.sidebar.selectbox(
     ],
 )
 
-# --- ECHTE LIVE-ANGEBOTE VON MARKTGURU NACH PLZ (MIT CACHE) ---
 @st.cache_data(ttl=3600)
 def get_lokale_angebote(postleitzahl: str):
   suchbegriffe = [
@@ -59,9 +58,11 @@ def get_lokale_angebote(postleitzahl: str):
       "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2=",
   }
 
+  mg_host = "api." + "marktguru.de"
+  api_url = f"https://{mg_host}/api/v1/offers/search"
+
   for begriff in suchbegriffe:
     try:
-      url = "https://marktguru.de"
       params = {
           "as": "web",
           "limit": 3,
@@ -69,7 +70,7 @@ def get_lokale_angebote(postleitzahl: str):
           "q": begriff,
           "zipCode": postleitzahl,
       }
-      resp = requests.get(url, params=params, headers=headers, timeout=4)
+      resp = requests.get(api_url, params=params, headers=headers, timeout=4)
       if resp.status_code == 200:
         daten = resp.json()
         for item in daten.get("results", []):
@@ -88,7 +89,6 @@ def get_lokale_angebote(postleitzahl: str):
     except Exception:
       continue
 
-  # Fallback, falls Marktguru für eine PLZ nichts liefert oder kurz nicht erreichbar ist
   if not gefundene_angebote:
     return [
         f"Lidl (Region {postleitzahl}): Hähnchenbrustfilet (500g) – 3,99 €",
@@ -246,3 +246,39 @@ if st.button(
 
       if "---LISTE_START---" in volle_antwort:
         teile = volle_antwort.split("---LISTE_START---")
+        st.session_state.ergebnis = teile[0].strip()
+
+st.session_state.einkaufsliste = teile[1].strip()
+else:
+st.session_state.ergebnis = volle_antwort
+st.session_state.einkaufsliste = volle_antwort
+except Exception as e:
+st.error(f"Es ist ein Fehler aufgetreten: {e}")
+if st.session_state.ergebnis:
+st.divider()
+res_col1, res_col2 = st.columns([2, 1])
+with res_col1:
+st.subheader("🍽️ Dein persönlicher Wochenplan, Mengen & Preiskalkulation")
+st.markdown(st.session_state.ergebnis)
+with res_col2:
+st.subheader("📱 3. Einkaufsliste aufs Handy senden")
+st.info(
+"Schicke dir oder deinem Partner die fertige Einkaufsliste mit einem"
+" Klick per WhatsApp!"
+)
+st.text_area(
+"Fertige Einkaufsliste:",
+value=st.session_state.einkaufsliste,
+height=300,
+)
+whatsapp_text = urllib.parse.quote(
+f"🛒 Wochen-Einkaufsliste (PLZ {plz}):\n\n{st.session_state.einkaufsliste}"
+)
+domain = "api." + "whatsapp.com"
+utvonal = "/send?text="
+teljes_link = f"https://{domain}{utvonal}{whatsapp_text}"
+st.link_button(
+"📲 Jetzt per WhatsApp senden",
+teljes_link,
+use_container_width=True,
+)
