@@ -15,10 +15,8 @@ st.markdown(
     " mit den besten **Supermarkt-Angeboten in deiner Nähe**!"
 )
 
-# API-Key sicher aus den Streamlit Secrets laden
 api_key = st.secrets["GEMINI_API_KEY"]
 
-# --- SEITENLEISTE: EINSTELLUNGEN & PLZ-SUCHE ---
 st.sidebar.header("⚙️ Einstellungen")
 plz = st.sidebar.text_input("Deine Postleitzahl (PLZ):", value="44359", max_chars=5)
 radius = st.sidebar.slider("Umkreis für Angebote (km):", 1, 15, 3)
@@ -37,7 +35,6 @@ ernaehrung = st.sidebar.selectbox(
     ],
 )
 
-# --- LOKALE SUPERMARKT-ANGEBOTE NACH PLZ ---
 def get_lokale_angebote(postleitzahl: str):
   angebote_nach_plz = {
       "44359": [
@@ -70,7 +67,6 @@ with st.sidebar.expander(
   for angebot in aktuelle_angebote:
     st.write(f"• {angebot}")
 
-# --- HAUPTBEREICH: MEHRERE FOTOS & ZERO-WASTE ---
 col1, col2 = st.columns(2)
 
 with col1:
@@ -175,7 +171,7 @@ if st.button(
             - Liste bei JEDEM Tag exakt auf, welche Zutaten und wie viel Gramm / Milliliter / Stück davon für {personen} Personen benötigt werden (z. B. "250g Hähnchenbrust, 150g Reis, 100g Schmand").
             - Berechne für JEDES Gericht den realistischen Gesamtpreis (in €) sowie den Preis pro Portion (in €) basierend auf den Supermarkt-Angebotspreisen und anteiligen Kosten für Vorräte!
             
-            Teile deine Antwort exakt durch dieses Trennzeichen in 2 Bereiche: `---LISTE_START---`
+            Teile deine Antwort exakt durch dieses Trennzeichen in 2 Bereiche: ---LISTE_START---
             
             TEIL 1 (Wochenplan, Mengen & Preiskalkulation):
             1. **Erkannte Vorräte zu Hause** (aus Fotos und Text zusammengefasst – oder Hinweis, dass direkt mit den Angeboten geplant wurde)
@@ -215,7 +211,6 @@ if st.button(
     except Exception as e:
       st.error(f"Es ist ein Fehler aufgetreten: {e}")
 
-# --- ERGEBNISSE & WHATSAPP-VERSAND ---
 if st.session_state.ergebnis:
   st.divider()
   res_col1, res_col2 = st.columns([2, 1])
@@ -237,5 +232,11 @@ if st.session_state.ergebnis:
     )
 
     whatsapp_text = urllib.parse.quote(
-        f"🛒 *Wochen-Einkaufsliste (PLZ {plz}):*\n\n{st.session_state.einkaufsliste}"
+        f"🛒 Wochen-Einkaufsliste (PLZ {plz}):\n\n{st.session_state.einkaufsliste}"
+    )
+    wa_base = "https://whatsapp.com"
+    st.link_button(
+        "📲 Jetzt per WhatsApp senden",
+        wa_base + whatsapp_text,
+        use_container_width=True,
     )
