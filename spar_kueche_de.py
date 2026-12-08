@@ -159,7 +159,6 @@ if "ergebnis" not in st.session_state:
   st.session_state.ergebnis = None
 if "einkaufsliste" not in st.session_state:
   st.session_state.einkaufsliste = ""
-
 if st.button(
     "🚀 Wochenplan, Mengen, Preise & Einkaufsliste erstellen",
     use_container_width=True,
@@ -245,40 +244,45 @@ if st.button(
       volle_antwort = response.text
 
       if "---LISTE_START---" in volle_antwort:
-        teile = volle_antwort.split("---LISTE_START---")
-        st.session_state.ergebnis = teile[0].strip()
+        resz_elso, resz_masodik = volle_antwort.split("---LISTE_START---", 1)
+        st.session_state.ergebnis = resz_elso.strip()
+        st.session_state.einkaufsliste = resz_masodik.strip()
+      else:
+        st.session_state.ergebnis = volle_antwort
+        st.session_state.einkaufsliste = volle_antwort
 
-st.session_state.einkaufsliste = teile[1].strip()
-else:
-st.session_state.ergebnis = volle_antwort
-st.session_state.einkaufsliste = volle_antwort
-except Exception as e:
-st.error(f"Es ist ein Fehler aufgetreten: {e}")
+    except Exception as e:
+      st.error(f"Es ist ein Fehler aufgetreten: {e}")
+
 if st.session_state.ergebnis:
-st.divider()
-res_col1, res_col2 = st.columns([2, 1])
-with res_col1:
-st.subheader("🍽️ Dein persönlicher Wochenplan, Mengen & Preiskalkulation")
-st.markdown(st.session_state.ergebnis)
-with res_col2:
-st.subheader("📱 3. Einkaufsliste aufs Handy senden")
-st.info(
-"Schicke dir oder deinem Partner die fertige Einkaufsliste mit einem"
-" Klick per WhatsApp!"
-)
-st.text_area(
-"Fertige Einkaufsliste:",
-value=st.session_state.einkaufsliste,
-height=300,
-)
-whatsapp_text = urllib.parse.quote(
-f"🛒 Wochen-Einkaufsliste (PLZ {plz}):\n\n{st.session_state.einkaufsliste}"
-)
-domain = "api." + "whatsapp.com"
-utvonal = "/send?text="
-teljes_link = f"https://{domain}{utvonal}{whatsapp_text}"
-st.link_button(
-"📲 Jetzt per WhatsApp senden",
-teljes_link,
-use_container_width=True,
-)
+  st.divider()
+  res_col1, res_col2 = st.columns([2, 1])
+
+  with res_col1:
+    st.subheader("🍽️ Dein persönlicher Wochenplan, Mengen & Preiskalkulation")
+    st.markdown(st.session_state.ergebnis)
+
+  with res_col2:
+    st.subheader("📱 3. Einkaufsliste aufs Handy senden")
+    st.info(
+        "Schicke dir oder deinem Partner die fertige Einkaufsliste mit einem"
+        " Klick per WhatsApp!"
+    )
+    st.text_area(
+        "Fertige Einkaufsliste:",
+        value=st.session_state.einkaufsliste,
+        height=300,
+    )
+
+    whatsapp_text = urllib.parse.quote(
+        f"🛒 Wochen-Einkaufsliste (PLZ {plz}):\n\n{st.session_state.einkaufsliste}"
+    )
+    domain = "api." + "whatsapp.com"
+    utvonal = "/send?text="
+    teljes_link = f"https://{domain}{utvonal}{whatsapp_text}"
+    st.link_button(
+        "📲 Jetzt per WhatsApp senden",
+        teljes_link,
+        use_container_width=True,
+    )
+    
