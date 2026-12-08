@@ -234,9 +234,11 @@ if st.session_state.ergebnis:
     whatsapp_text = urllib.parse.quote(
         f"🛒 Wochen-Einkaufsliste (PLZ {plz}):\n\n{st.session_state.einkaufsliste}"
     )
-    wa_base = "https://whatsapp.com"
+    domain = "api." + "whatsapp.com"
+    utvonal = "/send?text="
+    teljes_link = f"https://{domain}{utvonal}{whatsapp_text}"
     st.link_button(
         "📲 Jetzt per WhatsApp senden",
-        wa_base + whatsapp_text,
+        teljes_link,
         use_container_width=True,
     )
