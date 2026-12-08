@@ -26,7 +26,7 @@ radius = st.sidebar.slider("Umkreis für Angebote (km):", 1, 15, 3)
 personen = st.sidebar.number_input(
     "Für wie viele Personen?", min_value=1, max_value=10, value=2
 )
-tage = st.sidebar.slider("Für wie viele Tage planen?", 3, 7, 5)
+tage = st.sidebar.slider("Für wie viele Tage planen?", 1, 7, 5)
 ernaehrung = st.sidebar.selectbox(
     "Ernährungsweise / Vorlieben:",
     [
