@@ -114,7 +114,6 @@ def get_lokale_angebote(postleitzahl: str):
           beschreibung = item.get("description", "")
           preis = item.get("price", 0.0)
 
-          # Echte Straße & Hausnummer zuordnen
           laden_key = laden.lower().split()[0]
           adresse = adressen_cache.get(laden_key, f"PLZ {postleitzahl}")
           laden_mit_adresse = f"{laden} ({adresse})"
@@ -186,8 +185,24 @@ with st.sidebar.expander(
   for angebot in aktuelle_angebote:
     st.write(f"• {angebot}")
 
-col1, col2 = st.columns(2)
+if "besucher_gezaehlt" not in st.session_state:
+  st.session_state.besucher_gezaehlt = True
+  try:
+    c_host = "api." + "counterapi.dev"
+    r = requests.get(
+        f"https://{c_host}/v1/sparkueche-de/besucher/up", timeout=3
+    )
+    if r.status_code == 200:
+      st.session_state.besucher_zahl = r.json().get("count", 1)
+  except Exception:
+    st.session_state.besucher_zahl = "–"
 
+st.sidebar.divider()
+st.sidebar.caption(
+    f"👁️ Seitenaufrufe gesamt: **{st.session_state.get('besucher_zahl', '–')}**"
+)
+
+col1, col2 = st.columns(2)
 with col1:
   st.subheader("📸 1. Was ist noch zu Hause?")
   uploaded_files = st.file_uploader(
@@ -234,6 +249,7 @@ if "ergebnis" not in st.session_state:
   st.session_state.ergebnis = None
 if "einkaufsliste" not in st.session_state:
   st.session_state.einkaufsliste = ""
+
 if st.button(
     "🚀 Wochenplan, Mengen, Preise & Einkaufsliste erstellen",
     use_container_width=True,
@@ -361,5 +377,4 @@ if st.session_state.ergebnis:
         teljes_link,
         use_container_width=True,
     )
-
 
