@@ -185,17 +185,18 @@ with st.sidebar.expander(
   for angebot in aktuelle_angebote:
     st.write(f"• {angebot}")
 
+@st.cache_resource
+def get_szamlalo():
+  return {"db": 0}
+
+szamlalo = get_szamlalo()
 if "besucher_gezaehlt" not in st.session_state:
   st.session_state.besucher_gezaehlt = True
-  try:
-    c_host = "api." + "counterapi.dev"
-    r = requests.get(
-        f"https://{c_host}/v1/sparkueche-de/besucher/up", timeout=3
-    )
-    if r.status_code == 200:
-      st.session_state.besucher_zahl = r.json().get("count", 1)
-  except Exception:
-    st.session_state.besucher_zahl = "–"
+  szamlalo["db"] += 1
+
+st.sidebar.divider()
+st.sidebar.caption(f"👁️ Seitenaufrufe gesamt: **{szamlalo['db']}**")
+
 
 st.sidebar.divider()
 st.sidebar.caption(
