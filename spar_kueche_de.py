@@ -5,113 +5,30 @@ import streamlit as st
 
 st.set_page_config(
     page_title="SparKüche PRO – Wochenplaner & Angebots-Finder",
-    page_icon="🥗",
+    page_icon="🛒",
     layout="wide",
 )
 
-# --- CUSTOM CSS FÜR FARBEN & DEKORATIVES DESIGN ---
+st.title("🛒 SparKüche PRO – Dein smarter Wochenplaner & Reste-Retter")
 st.markdown(
-    """
-<style>
-    .stApp {
-        background-color: #F7F9F7;
-    }
-    .hero-banner {
-        background: linear-gradient(135deg, #1B5E20 0%, #43A047 60%, #81C784 100%);
-        padding: 2rem 2.5rem;
-        border-radius: 18px;
-        color: white;
-        box-shadow: 0 8px 20px rgba(46, 125, 50, 0.2);
-        margin-bottom: 1.8rem;
-    }
-    .hero-banner h1 {
-        color: white !important;
-        margin: 0;
-        font-size: 2.3rem;
-        font-weight: 800;
-    }
-    .hero-banner p {
-        color: #E8F5E9;
-        font-size: 1.15rem;
-        margin-top: 0.5rem;
-        margin-bottom: 0;
-    }
-    .styled-card {
-        background-color: #FFFFFF;
-        padding: 1.5rem;
-        border-radius: 15px;
-        border-left: 6px solid #43A047;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
-        margin-bottom: 1rem;
-    }
-    .styled-card-orange {
-        background-color: #FFFFFF;
-        padding: 1.5rem;
-        border-radius: 15px;
-        border-left: 6px solid #FF8F00;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
-        margin-bottom: 1rem;
-    }
-    div.stButton > button:first-child {
-        background: linear-gradient(90deg, #FF6F00 0%, #FF8F00 100%);
-        color: white;
-        font-size: 1.15rem;
-        font-weight: 700;
-        padding: 0.75rem 1.5rem;
-        border-radius: 12px;
-        border: none;
-        box-shadow: 0 4px 15px rgba(255, 111, 0, 0.3);
-        transition: all 0.3s ease;
-    }
-    div.stButton > button:first-child:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 6px 20px rgba(255, 111, 0, 0.45);
-        background: linear-gradient(90deg, #E65100 0%, #FF6F00 100%);
-    }
-    section[data-testid="stSidebar"] {
-        background-color: #EDF5EE;
-        border-right: 1px solid #C8E6C9;
-    }
-    .result-box {
-        background-color: #FFFFFF;
-        padding: 2rem;
-        border-radius: 16px;
-        border-top: 6px solid #2E7D32;
-        box-shadow: 0 6px 18px rgba(0,0,0,0.06);
-    }
-</style>
-""",
-    unsafe_allow_html=True,
-)
-
-# --- HERO HEADER BANNER ---
-st.markdown(
-    """
-<div class="hero-banner">
-    <h1>🥗 SparKüche PRO – Dein smarter Wochenplaner</h1>
-    <p>✨ Verwandle deine Kühlschrank-Reste & lokale Supermarkt-Angebote in günstige, leckere Gerichte!</p>
-</div>
-""",
-    unsafe_allow_html=True,
+    "Plane deine Woche mit dem, was du noch im Kühlschrank hast – kombiniert"
+    " mit den besten **Supermarkt-Angeboten in deiner Nähe**!"
 )
 
 # API-Key sicher aus den Streamlit Secrets laden
 api_key = st.secrets["GEMINI_API_KEY"]
 
 # --- SEITENLEISTE: EINSTELLUNGEN & PLZ-SUCHE ---
-st.sidebar.markdown("## ⚙️ Deine Einstellungen")
-plz = st.sidebar.text_input(
-    "📍 Deine Postleitzahl (PLZ):", value="44359", max_chars=5
-)
-radius = st.sidebar.slider("🗺️ Umkreis für Angebote (km):", 1, 15, 3)
+st.sidebar.header("⚙️ Einstellungen")
+plz = st.sidebar.text_input("Deine Postleitzahl (PLZ):", value="44359", max_chars=5)
+radius = st.sidebar.slider("Umkreis für Angebote (km):", 1, 15, 3)
 
-st.sidebar.divider()
 personen = st.sidebar.number_input(
-    "👨‍👩‍👧‍👦 Für wie viele Personen?", min_value=1, max_value=10, value=2
+    "Für wie viele Personen?", min_value=1, max_value=10, value=2
 )
-tage = st.sidebar.slider("📅 Für wie viele Tage planen?", 1, 7, 5)
+tage = st.sidebar.slider("Für wie viele Tage planen?", 1, 7, 5)
 ernaehrung = st.sidebar.selectbox(
-    "🍽️ Ernährungsweise / Vorlieben:",
+    "Ernährungsweise / Vorlieben:",
     [
         "Klassisch / Hausmannskost",
         "Vegetarisch",
@@ -120,87 +37,67 @@ ernaehrung = st.sidebar.selectbox(
     ],
 )
 
-
 # --- LOKALE SUPERMARKT-ANGEBOTE NACH PLZ ---
 def get_lokale_angebote(postleitzahl: str):
   angebote_nach_plz = {
       "44359": [
-          "Lidl (Mengeder Str.): Hähnchenbrustfilet (500g) – 3,99 € (statt 5,49 €)",
-          "Lidl (Mengeder Str.): Frischer Brokkoli (500g) – 0,99 €",
-          "Lidl (Mengeder Str.): Schlagsahne (200g) – 0,69 €",
-          "Aldi Nord (Siegburgstr.): Barilla Pasta (500g) – 0,89 €",
-          "Aldi Nord (Siegburgstr.): Passierte Tomaten (500g) – 0,69 €",
-          "Rewe (Castroper Str.): Rinderhackfleisch (400g) – 2,79 €",
-          "Rewe (Castroper Str.): Geriebener Gouda (250g) – 1,49 €",
-          "Netto Marken-Discount: Speisekartoffeln (2,5 kg Sack) – 1,99 €",
+          "Lidl (Mengeder Str.): Hähnchenbrustfilet (500g) - 3,99 € (statt 5,49 €)",
+          "Lidl (Mengeder Str.): Frischer Brokkoli (500g) - 0,99 €",
+          "Lidl (Mengeder Str.): Schlagsahne (200g) - 0,69 €",
+          "Aldi Nord (Siegburgstr.): Barilla Pasta (500g) - 0,89 €",
+          "Aldi Nord (Siegburgstr.): Passierte Tomaten (500g) - 0,69 €",
+          "Rewe (Castroper Str.): Rinderhackfleisch (400g) - 2,79 €",
+          "Rewe (Castroper Str.): Geriebener Gouda (250g) - 1,49 €",
+          "Netto Marken-Discount: Speisekartoffeln (2,5 kg Sack) - 1,99 €",
       ]
   }
   return angebote_nach_plz.get(
       postleitzahl,
       [
-          f"Lidl (Region {postleitzahl}): Hähnchenbrustfilet (500g) – 3,99 €",
-          f"Aldi (Region {postleitzahl}): Spaghetti (500g) – 0,79 €",
-          f"Rewe (Region {postleitzahl}): Gemischtes Hackfleisch (500g) – 2,99 €",
-          f"Edeka (Region {postleitzahl}): Frischer Blattspinat (300g) – 1,29 €",
-          f"Netto (Region {postleitzahl}): Kartoffeln vorwiegend festkochend (2,5 kg) – 1,99 €",
+          f"Lidl (Region {postleitzahl}): Hähnchenbrustfilet (500g) - 3,99 €",
+          f"Aldi (Region {postleitzahl}): Spaghetti (500g) - 0,79 €",
+          f"Rewe (Region {postleitzahl}): Gemischtes Hackfleisch (500g) - 2,99 €",
+          f"Edeka (Region {postleitzahl}): Frischer Blattspinat (300g) - 1,29 €",
+          f"Netto (Region {postleitzahl}): Kartoffeln vorwiegend festkochend (2,5 kg) - 1,99 €",
       ],
   )
 
-
 aktuelle_angebote = get_lokale_angebote(plz)
 
-st.sidebar.divider()
 with st.sidebar.expander(
-    f"🏷️ Top-Angebote in {plz} ({radius} km)", expanded=True
+    f"📍 Aktuelle Angebote in {plz} ({radius} km Umkreis)", expanded=True
 ):
   for angebot in aktuelle_angebote:
-    st.markdown(f"🟢 {angebot}")
+    st.write(f"• {angebot}")
 
 # --- HAUPTBEREICH: MEHRERE FOTOS & ZERO-WASTE ---
-col1, col2 = st.columns(2, gap="large")
+col1, col2 = st.columns(2)
 
 with col1:
-  st.markdown(
-      """
-    <div class="styled-card">
-        <h3 style="color:#1B5E20; margin-top:0;">📸 1. Was ist noch zu Hause?</h3>
-        <p style="color:#555; font-size:0.95rem; margin-bottom:0;">Lade Fotos von Kühlschrank, Vorratsschrank oder Kassenbons hoch – oder tippe deine Vorräte ein.</p>
-    </div>
-    """,
-      unsafe_allow_html=True,
-  )
-
+  st.subheader("📸 1. Was ist noch zu Hause?")
   uploaded_files = st.file_uploader(
-      "Fotos auswählen (mehrere möglich):",
+      "Fotos vom Kühlschrank, Vorratsschrank oder Kassenbon hochladen (mehrere"
+      " möglich):",
       type=["jpg", "jpeg", "png"],
       accept_multiple_files=True,
   )
   if uploaded_files:
-    st.success(f"✨ {len(uploaded_files)} Foto(s) bereit zur Analyse!")
+    st.caption(f"✅ {len(uploaded_files)} Foto(s) ausgewählt")
     img_cols = st.columns(min(len(uploaded_files), 3))
     for idx, file in enumerate(uploaded_files):
       with img_cols[idx % 3]:
         st.image(file, use_container_width=True)
 
   vorrat_text = st.text_area(
-      "📝 Zusätzliche Vorräte aufschreiben:",
+      "Zusätzlich aufschreiben, was noch da ist (optional):",
       "3 Eier, ein halber Becher Schmand, 1 Zwiebel, Knoblauch, Reis, etwas Milch",
-      height=105,
+      height=100,
   )
 
 with col2:
-  st.markdown(
-      """
-    <div class="styled-card-orange">
-        <h3 style="color:#E65100; margin-top:0;">♻️ 2. Zero-Waste (Reste-Retter) Modus</h3>
-        <p style="color:#555; font-size:0.95rem; margin-bottom:0;">Wir sorgen dafür, dass angebrochene Packungen komplett verbraucht werden und nichts im Müll landet.</p>
-    </div>
-    """,
-      unsafe_allow_html=True,
-  )
-
+  st.subheader("♻️ 2. Zero-Waste (Reste-Retter) Modus")
   zero_waste_aktiv = st.checkbox(
-      "✅ Strikten Reste-Retter-Modus aktivieren",
+      "Strikten Reste-Retter-Modus aktivieren",
       value=True,
       help=(
           "Wenn für ein Rezept z.B. nur ein halber Becher Sahne oder ein Teil"
@@ -209,13 +106,8 @@ with col2:
       ),
   )
   ablaufende_zutaten = st.text_input(
-      "⏰ Zutaten, die dringend weg müssen (höchste Priorität!):",
+      "Zutaten, die dringend weg müssen (höchste Priorität!):",
       "halber Becher Schmand, 2 Tomaten",
-  )
-
-  st.info(
-      f"💡 **Dein aktueller Plan:** {tage} Tag(e) für {personen} Person(en) •"
-      f" Stil: *{ernaehrung}*"
   )
 
 if "ergebnis" not in st.session_state:
@@ -223,13 +115,12 @@ if "ergebnis" not in st.session_state:
 if "einkaufsliste" not in st.session_state:
   st.session_state.einkaufsliste = ""
 
-st.markdown("<br>", unsafe_allow_html=True)
 if st.button(
-    "🚀 Wochenplan, Mengen, Preise & Einkaufsliste jetzt zaubern!",
+    "🚀 Wochenplan, Mengen, Preise & Einkaufsliste erstellen",
     use_container_width=True,
 ):
   with st.spinner(
-      f"🍳 Der digitale Küchenchef plant deine {tage} Tage für PLZ {plz}..."
+      f"Analysiere alle Fotos, Vorräte & Supermarkt-Angebote für PLZ {plz}..."
   ):
     try:
       client = genai.Client(api_key=api_key)
@@ -240,7 +131,7 @@ if st.button(
         zero_waste_anweisung = f"""
                 STRIKTE ZERO-WASTE-REGELN:
                 - Verbrauche mit höchster Priorität die bald ablaufenden Zutaten: {ablaufende_zutaten}!
-                - Wenn aus einer gekauften Angebotspackung (z. B. 2,5 kg Kartoffeln, 500g Hähnchenbrust oder 200g Sahne) nach einem Gericht noch etwas übrig bleibt, MUSST du zwingend ein zweites Gericht einplanen (sofern mehr als 1 Tag geplant wird), damit nichts im Müll landet!
+                - Wenn aus einer gekauften Angebotspackung (z. B. 2,5 kg Kartoffeln, 500g Hähnchenbrust oder 200g Sahne) nach einem Gericht noch etwas übrig bleibt, MUSST du zwingend ein zweites Gericht in dieser Woche einplanen, damit nichts im Müll landet!
                 - Kennzeichne im Wochenplan deutlich, wo Reste verwertet werden (z. B. [♻️ Reste-Verwertung: nutzt die restliche Sahne von Tag 2]).
                 """
 
@@ -263,10 +154,78 @@ if st.button(
             - Liste bei JEDEM Tag exakt auf, welche Zutaten und wie viel Gramm / Milliliter / Stück davon für {personen} Personen benötigt werden (z. B. "250g Hähnchenbrust, 150g Reis, 100g Schmand").
             - Berechne für JEDES Gericht den realistischen Gesamtpreis (in €) sowie den Preis pro Portion (in €) basierend auf den Supermarkt-Angebotspreisen und anteiligen Kosten für Vorräte!
             
-            Teile deine Antwort exakt durch dieses Trennzeichen in 2 Bereiche: ---LISTE_START---
+            Teile deine Antwort exakt durch dieses Trennzeichen in 2 Bereiche: `---LISTE_START---`
             
             TEIL 1 (Wochenplan, Mengen & Preiskalkulation):
-            1. ### 🧊 Erkannte Vorräte zu Hause
-            (aus allen Fotos und dem Text zusammengefasst)
-            2. ### 📅 Dein {tage}-Tage-Wochenplan
-            Strukturiere jeden Tag genau so mit einer Trennlinie --- zwischen den Tagen:
+            1. **Erkannte Vorräte zu Hause** (aus allen Fotos und dem Text zusammengefasst)
+            2. **{tage}-Tage-Wochenplan** – Strukturiere jeden Tag genau so:
+               * **Tag X: [Name des Gerichts]** | 💰 **Gesamtpreis: ca. X,XX €** (ca. X,XX € pro Person)
+               * **Zutaten & Mengen ({personen} Pers.):** [Exakte Liste mit Gramm/ml/Stück]
+               * **Zubereitung:** [Kurze Anleitung in 2–3 Sätzen + Hinweis auf genutzte Angebots-/Reste-Zutaten]
+            3. **♻️ Zero-Waste-Bilanz** (wie wurden angebrochene Packungen komplett aufgebraucht?)
+            4. **💰 Wochen-Gesamtkosten & Ersparnis** in Euro.
+            
+            Schreibe hier exakt das Trennzeichen: ---LISTE_START---
+            
+            TEIL 2 (Kompakte Einkaufsliste fürs Handy):
+            Sortiere die Liste übersichtlich nach Supermärkten (z. B. Lidl, Aldi, Rewe). Nutze Checkboxen (☐), schreibe nur das auf, was wirklich gekauft werden muss (inkl. benötigter Packungsgröße), und nenne den Angebotspreis!
+            """
+
+      contents = [prompt]
+      if uploaded_files:
+        for file in uploaded_files:
+          image = Image.open(file)
+          contents.append(image)
+
+      response = client.models.generate_content(
+          model="gemini-3.5-flash-lite", contents=contents
+      )
+
+      volle_antwort = response.text
+
+      if "---LISTE_START---" in volle_antwort:
+        teile = volle_antwort.split("---LISTE_START---")
+        st.session_state.ergebnis = teile[0].strip()
+        st.session_state.einkaufsliste = teile[1].strip()
+      else:
+        st.session_state.ergebnis = volle_antwort
+        st.session_state.einkaufsliste = volle_antwort
+
+    except Exception as e:
+      st.error(f"Es ist ein Fehler aufgetreten: {e}")
+
+# --- ERGEBNISSE & WHATSAPP-VERSAND ---
+if st.session_state.ergebnis:
+  st.divider()
+  res_col1, res_col2 = st.columns([2, 1])
+
+  with res_col1:
+    st.subheader("🍽️ Dein persönlicher Wochenplan, Mengen & Preiskalkulation")
+    st.markdown(st.session_state.ergebnis)
+
+  with res_col2:
+    st.subheader("📱 3. Einkaufsliste aufs Handy senden")
+    st.info(
+        "Schicke dir oder deinem Partner die fertige Einkaufsliste mit einem"
+        " Klick per WhatsApp!"
+    )
+    st.text_area(
+        "Fertige Einkaufsliste:",
+        value=st.session_state.einkaufsliste,
+        height=300,
+    )
+
+    whatsapp_text = urllib.parse.quote(
+        f"🛒 *Wochen-Einkaufsliste (PLZ {plz}):*\n\n{st.session_state.einkaufsliste}"
+    )
+    whatsapp_url = f"https://whatsapp.com{whatsapp_text}"
+
+    st.markdown(
+        f'<a href="{whatsapp_url}" target="_blank">'
+        '<button style="width:100%; height:50px; background-color:#25D366;'
+        " color:white; border:none; border-radius:8px; font-size:18px;"
+        ' font-weight:bold; cursor:pointer;">'
+        "📲 Jetzt per WhatsApp senden"
+        "</button></a>",
+        unsafe_allow_html=True,
+    )
