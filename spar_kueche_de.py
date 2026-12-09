@@ -19,8 +19,7 @@ st.set_page_config(
 st.title("🛒 SparKüche PRO – Dein smarter Wochenplaner & Reste-Retter")
 st.markdown(
     "Plane deine Woche mit dem, was du noch im Kühlschrank hast – kombiniert"
-    " mit den **echten, aktuellen Supermarkt-Angeboten inklusive genauer"
-    " Filialadresse**!"
+    " mit den **echten, aktuellen Supermarkt-Angeboten in deiner Nähe**!"
 )
 
 api_key = st.secrets["GEMINI_API_KEY"]
@@ -64,7 +63,7 @@ einkaufs_modus = st.sidebar.radio(
 with st.spinner(
     f"Suche Supermärkte, Adressen & Angebote für PLZ {plz}..."
 ):
-  aktuelle_angebote = get_lokale_angebote(plz)
+  aktuelle_angebote = get_lokale_angebote(plz, radius)
 
 with st.sidebar.expander(
     f"📍 Angebote & Adressen in {plz} ({len(aktuelle_angebote)} Treffer)",
