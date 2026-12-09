@@ -404,9 +404,14 @@ if st.button(
           image = Image.open(file)
           contents.append(image)
 
-      response = client.models.generate_content(
-          model="gemini-3.5-flash-lite", contents=contents
-      )
+      try:
+        response = client.models.generate_content(
+            model="gemini-3.5-flash-lite", contents=contents
+        )
+      except Exception:
+        response = client.models.generate_content(
+            model="gemini-2.5-flash-lite", contents=contents
+        )
 
       volle_antwort = response.text
 
