@@ -233,3 +233,50 @@ if st.session_state.ergebnis:
         mime="application/pdf",
         use_container_width=True,
     )
+
+st.divider()
+st.caption("© 2026 SparKüche PRO – Alle Rechte vorbehalten.")
+
+col_imp, col_dsgvo = st.columns(2)
+
+with col_imp:
+  with st.expander("⚖️ Impressum (Angaben gemäß § 5 DDG)"):
+    st.markdown("""
+        **Angaben gemäß § 5 DDG:**  
+        Zsolt Zagyi  
+        Mengeder Str. 676  
+        44359 Dortmund  
+        Deutschland  
+
+        **Kontakt:**  
+        E-Mail: zszagyi@gmail.com  
+        Telefon: +49 152 04425958  
+
+        **Umsatzsteuer-ID / Steuerhinweis:**  
+        Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung).  
+
+        **Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV:**  
+        Zsolt Zagyi, Mengeder Str. 676, 44359 Dortmund.  
+
+        **EU-Streitschlichtung:**  
+        Die Europäische Kommission stellt eine Plattform zur Online-Streitbeilegung (OS) bereit: https://europa.eu. Wir sind nicht bereit oder verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen.
+        """)
+
+with col_dsgvo:
+  with st.expander("🔒 Datenschutzerklärung (DSGVO)"):
+    st.markdown("""
+        **1. Datenschutz auf einen Blick**  
+        Wir nehmen den Schutz Ihrer persönlichen Daten sehr ernst. Personenbezogene Daten werden auf dieser Webseite nur im technisch notwendigen Umfang erhoben.  
+
+        **2. Verarbeitung von Fotos und Texteingaben (KI-Analyse)**  
+        Wenn Sie Fotos Ihres Kühlschranks oder Vorratslisten hochladen, werden diese zur Erstellung Ihres Wochenplans an die **Google Gemini API** (Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Irland) übertragen. Die Daten werden ausschließlich zur Generierung Ihrer Rezepte verwendet und nicht dauerhaft auf unseren Servern gespeichert.  
+
+        **3. Lokale Angebotssuche (PLZ)**  
+        Zur Anzeige lokaler Supermarkt-Angebote und Filialadressen wird Ihre eingegebene Postleitzahl anonymisiert an Schnittstellen von Marktguru und OpenStreetMap übermittelt.  
+
+        **4. Hosting**  
+        Diese Anwendung wird über Streamlit Community Cloud (Snowflake Inc.) bereitgestellt. Beim Aufruf der Seite werden technisch notwendige Verbindungsdaten (z. B. IP-Adresse) verarbeitet.  
+
+        **5. Ihre Rechte**  
+        Sie haben jederzeit das Recht auf unentgeltliche Auskunft, Berichtigung oder Löschung Ihrer gespeicherten Daten. Wenden Sie sich hierzu an die im Impressum angegebene Kontaktadresse (zszagyi@gmail.com).
+        """)
