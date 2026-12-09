@@ -1,5 +1,7 @@
+import io
 import re
 from fpdf import FPDF
+from PIL import Image, ImageDraw
 import requests
 import streamlit as st
 
@@ -13,24 +15,12 @@ BADGES = {
     "kaufland": ("#E10915", "#FFFFFF", "none", "KAUFLAND"),
 }
 
-FALLBACK_IDS = {
-    "chicken": "syq3r51487430681.jpg",
-    "hähnchen": "syq3r51487430681.jpg",
-    "paprikash": "syq3r51487430681.jpg",
-    "goulash": "1525876468.jpg",
-    "gulasch": "1525876468.jpg",
-    "beef": "1525876468.jpg",
-    "hack": "1525876468.jpg",
-    "pasta": "ustsqw1468250014.jpg",
-    "spaghetti": "ustsqw1468250014.jpg",
-    "nudel": "ustsqw1468250014.jpg",
-    "potato": "wyrqqq1468233628.jpg",
-    "kartoffel": "wyrqqq1468233628.jpg",
-    "soup": "1529446352.jpg",
-    "suppe": "1529446352.jpg",
-    "eintopf": "1529446352.jpg",
-    "default": "llcbn01574260722.jpg",
-}
+DISH_STYLES = [
+    (("hähnchen", "chicken", "huhn", "pute", "tavuk", "csirke"), ("#FFF3E0", "#E65100", "GEFLÜGEL & PFANNE")),
+    (("gulasch", "goulash", "rind", "hack", "köfte", "pörkölt", "beef"), ("#FFEBEE", "#B71C1C", "HERZHAFTE KÜCHE")),
+    (("pasta", "spaghetti", "nudel", "auflauf", "börek", "pierogi"), ("#FFFDE7", "#F57F17", "PASTA & OFEN")),
+    (("kartoffel", "potato", "krumpli", "eintopf", "suppe", "soup"), ("#E8F5E9", "#1B5E20", "EINTOPF & KARTOFFEL")),
+]
 
 def normalize_brand(name: str) -> str:
   low = name.lower()
@@ -52,46 +42,58 @@ def get_store_badge_html(line_text: str):
     )
   return ""
 
-@st.cache_data(ttl=86400)
-def get_food_image_url(search_text: str) -> str:
-  d = chr(46)
-  base = f"https://www{d}themealdb{d}com"
-  clean = re.sub(r"[^a-zA-ZäöüÄÖÜß\s]", "", search_text).strip()
-  words = [w for w in clean.split() if len(w) > 3]
-  for q in ([clean] + words)[:4]:
-    try:
-      r = requests.get(
-          f"{base}/api/json/v1/1/search.php", params={"s": q}, timeout=2
-      )
-      if r.status_code == 200 and r.json().get("meals"):
-        return r.json()["meals"][0]["strMealThumb"]
-    except Exception:
-      pass
-  low = search_text.lower()
-  for key, img_id in FALLBACK_IDS.items():
-    if key in low:
-      return f"{base}/images/media/meals/{img_id}"
-  return f"{base}/images/media/meals/{FALLBACK_IDS['default']}"
+def create_dish_card_image(title_line: str):
+  low = title_line.lower()
+  bg_col, acc_col, category = ("#E3F2FD", "#0D47A1", "TAGESGERICHT")
+  for keywords, style in DISH_STYLES:
+    if any(k in low for k in keywords):
+      bg_col, acc_col, category = style
+      break
+
+  tag_match = re.search(r"Tag\s*(\d+)", title_line)
+  tag_label = f"TAG {tag_match.group(1)}" if tag_match else "MENÜ"
+
+  img = Image.new("RGB", (400, 260), color=bg_col)
+  draw = ImageDraw.Draw(img)
+  draw.rectangle([0, 0, 400, 56], fill=acc_col)
+  draw.text((20, 20), f"SPARKÜCHE PRO  •  {tag_label}", fill="#FFFFFF")
+  draw.ellipse([155, 80, 245, 170], fill="#FFFFFF", outline=acc_col, width=4)
+  draw.ellipse([172, 97, 228, 153], outline=acc_col, width=2)
+  draw.text((115, 195), category, fill=acc_col)
+
+  buf = io.BytesIO()
+  img.save(buf, format="PNG")
+  return buf.getvalue()
 
 def render_wochenplan_mit_bildern(plan_text: str):
-  blocks = re.split(r"(?=(?:[\*\-#\s]*)\**Tag \d+:)", plan_text)
-  for block in blocks:
-    b = block.strip()
-    if not b:
+  lines = plan_text.split("\n")
+  current_block = []
+  blocks = []
+
+  for line in lines:
+    if re.search(r"Tag\s*\d+\s*:", line) and current_block:
+      blocks.append("\n".join(current_block))
+      current_block = [line]
+    else:
+      current_block.append(line)
+  if current_block:
+    blocks.append("\n".join(current_block))
+
+  for b in blocks:
+    clean_b = re.sub(r"\[IMG:\s*.*?\]", "", b).strip()
+    if not clean_b:
       continue
-    if re.search(r"Tag \d+:", b):
-      m = re.search(r"\[IMG:\s*(.*?)\]", b)
-      kw = m.group(1) if m else b.split("\n")[0]
-      clean_b = re.sub(r"\[IMG:\s*.*?\]", "", b).strip()
-      img_url = get_food_image_url(kw)
+    first_line = clean_b.split("\n")[0]
+    if re.search(r"Tag\s*\d+\s*:", first_line):
+      card_img = create_dish_card_image(first_line)
       with st.container(border=True):
-        c_img, c_txt = st.columns((1, 2.5))
+        c_img, c_txt = st.columns((1, 2.4))
         with c_img:
-          st.image(img_url, use_container_width=True)
+          st.image(card_img, use_container_width=True)
         with c_txt:
           st.markdown(clean_b)
     else:
-      st.markdown(b)
+      st.markdown(clean_b)
 def render_einkaufsliste_mit_logos(liste_text: str):
   html_out = (
       '<div style="background:#FFFFFF; padding:16px; border-radius:12px;'
