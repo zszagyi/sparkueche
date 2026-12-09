@@ -34,9 +34,12 @@ personen = st.sidebar.number_input(
 )
 tage = st.sidebar.slider("Für wie viele Tage planen?", 1, 7, 5)
 ernaehrung = st.sidebar.selectbox(
-    "Ernährungsweise / Vorlieben:",
+    "Küche / Ernährungsweise:",
     [
-        "Klassisch / Hausmannskost",
+        "Klassisch / Deutsche Hausmannskost",
+        "Ungarische Küche (Magyar konyha)",
+        "Polnische Küche (Kuchnia polska)",
+        "Türkische Küche (Türk mutfağı)",
         "Vegetarisch",
         "Schnelle Küche (max. 30 Min.)",
         "Laktosefrei",
