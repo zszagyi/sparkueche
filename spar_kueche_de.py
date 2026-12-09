@@ -271,7 +271,8 @@ def erstelle_pdf(
       pdf.ln(3)
 
   return bytes(pdf.output())
-  def baue_prompt(
+
+def baue_prompt(
     plz,
     radius,
     tage,
@@ -364,7 +365,7 @@ def erstelle_pdf(
     TEIL 2 (Kompakte Einkaufsliste fürs Handy):
     Sortiere die Liste übersichtlich nach Supermärkten INKLUSIVE genauer Filialadresse (z. B. Lidl – Mengeder Str. 416). Nutze keine bunten Punkte vor dem Ladennamen, sondern schreibe direkt den Ladennamen und die Adresse als Überschrift! Nutze Checkboxen (☐) für die Artikel, schreibe nur das auf, was wirklich gekauft werden muss (inkl. benötigter Packungsgröße), und nenne den Angebotspreis!
     """
-import time
+    import time
 import urllib.parse
 from google import genai
 from helpers import (
