@@ -1,6 +1,7 @@
 import time
 import urllib.parse
 from google import genai
+from google.genai import types
 from helpers import (
     erstelle_pdf,
     get_lokale_angebote,
@@ -92,7 +93,6 @@ if "besucher_gezaehlt" not in st.session_state:
 
 st.sidebar.divider()
 st.sidebar.caption(f"👁️ Seitenaufrufe gesamt: **{szamlalo['db']}**")
-
 col1, col2 = st.columns(2)
 with col1:
   with st.container(border=True):
@@ -119,10 +119,9 @@ if "einkaufsliste" not in st.session_state:
   st.session_state.einkaufsliste = ""
 
 @st.cache_data(ttl=3600)
-def get_live_gemini_models(key: str):
+def get_fast_gemini_models(key: str):
   c = genai.Client(api_key=key)
-  flash_list = []
-  other_list = []
+  lite_list, flash_list = [], []
   for m in c.models.list():
     name = m.name.replace("models/", "")
     methods = getattr(m, "supported_actions", None) or getattr(m, "supported_generation_methods", None) or []
@@ -130,49 +129,56 @@ def get_live_gemini_models(key: str):
       continue
     if any(x in name for x in ["image", "audio", "tts", "embedding", "aqa", "2.5", "2.0", "1.5"]):
       continue
-    if "flash" in name:
+    if "lite" in name and "flash" in name:
+      lite_list.append(name)
+    elif "flash" in name:
       flash_list.append(name)
-    elif "gemini" in name:
-      other_list.append(name)
-  return sorted(flash_list, reverse=True) + sorted(other_list, reverse=True)
+  return sorted(lite_list, reverse=True) + sorted(flash_list, reverse=True)
 
 if st.button("🚀 Wochenplan, Mengen, Preise & Einkaufsliste erstellen", key="btn_run_plan", type="primary", use_container_width=True):
-  with st.spinner(f"Analysiere alle Fotos, Vorräte & Live-Angebote für PLZ {plz}..."):
-    try:
-      client = genai.Client(api_key=api_key)
-      prompt = baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_modus, vorrat_text, aktuelle_angebote, zero_waste_aktiv, ablaufende_zutaten)
-      contents = [prompt]
-      if uploaded_files:
-        for f in uploaded_files:
-          img = Image.open(f)
-          img.thumbnail((800, 800))
-          contents.append(img)
+  try:
+    client = genai.Client(api_key=api_key)
+    prompt = baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_modus, vorrat_text, aktuelle_angebote, zero_waste_aktiv, ablaufende_zutaten)
+    contents = [prompt]
+    if uploaded_files:
+      for f in uploaded_files:
+        img = Image.open(f)
+        img.thumbnail((640, 640))
+        contents.append(img)
 
-      jeloltek = get_live_gemini_models(api_key)
-      if not jeloltek:
-        jeloltek = ["gemini-flash-latest", "gemini-pro-latest"]
+    jeloltek = get_fast_gemini_models(api_key) or ["gemini-flash-latest"]
+    fast_cfg = types.GenerateContentConfig(temperature=0.7, thinking_config=types.ThinkingConfig(thinking_budget=0))
+    live_box = st.empty()
+    volle_antwort, sikerult, utolso_hiba = "", False, ""
 
-      response = None
-      utolso_hiba = ""
-      for modell_nev in jeloltek[:4]:
+    for modell_nev in jeloltek[:3]:
+      for cfg in [fast_cfg, None]:
         try:
-          response = client.models.generate_content(model=modell_nev, contents=contents)
-          break
+          volle_antwort = ""
+          for chunk in client.models.generate_content_stream(model=modell_nev, contents=contents, config=cfg):
+            if chunk.text:
+              volle_antwort += chunk.text
+              preview = volle_antwort.split("---LISTE_START---")[0].replace("---TAG_START---", "\n\n---\n").replace("---BILANZ_START---", "\n\n---\n")
+              live_box.markdown(preview + " ▌")
+          if volle_antwort.strip():
+            sikerult = True
+            break
         except Exception as err:
           utolso_hiba = f"{modell_nev}: {err}"
-          time.sleep(0.5)
+      if sikerult:
+        break
 
-      if response is None:
-        raise RuntimeError(f"Verfügbare Modelle getestet ({jeloltek}), Fehler: {utolso_hiba}")
+    live_box.empty()
+    if not sikerult:
+      raise RuntimeError(f"Fehler: {utolso_hiba}")
 
-      volle_antwort = response.text
-      if "---LISTE_START---" in volle_antwort:
-        resz_elso, resz_masodik = volle_antwort.split("---LISTE_START---", 1)
-        st.session_state.ergebnis, st.session_state.einkaufsliste = resz_elso.strip(), resz_masodik.strip()
-      else:
-        st.session_state.ergebnis = st.session_state.einkaufsliste = volle_antwort
-    except Exception as e:
-      st.error(f"Es ist ein Fehler aufgetreten: {e}")
+    if "---LISTE_START---" in volle_antwort:
+      resz_elso, resz_masodik = volle_antwort.split("---LISTE_START---", 1)
+      st.session_state.ergebnis, st.session_state.einkaufsliste = resz_elso.strip(), resz_masodik.strip()
+    else:
+      st.session_state.ergebnis = st.session_state.einkaufsliste = volle_antwort
+  except Exception as e:
+    st.error(f"Es ist ein Fehler aufgetreten: {e}")
 
 if st.session_state.ergebnis:
   st.divider()
@@ -193,7 +199,6 @@ if st.session_state.ergebnis:
     st.divider()
     st.markdown("**🤝 Hat dir der Plan gefallen? Empfiehl uns weiter:**")
     render_share_box("bottom")
-
 st.divider()
 st.caption("© 2026 SparKüche PRO – Alle Rechte vorbehalten.")
 col_imp, col_dsgvo = st.columns(2)
@@ -203,3 +208,4 @@ with col_imp:
 with col_dsgvo:
   with st.expander("🔒 Datenschutzerklärung (DSGVO)"):
     st.markdown(DSGVO_TEXT)
+
