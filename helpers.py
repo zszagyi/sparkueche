@@ -80,31 +80,49 @@ def render_einkaufsliste_mit_logos(liste_text: str):
 @st.cache_data(ttl=86400)
 def get_filial_adressen(postleitzahl: str):
   adressen_map = {}
+  headers = {"User-Agent": "SparKuecheDE/1.0"}
   try:
-    overpass_url = "https://overpass-api.de"
-    query = f"""
-        [out:json][timeout:6];
-        area["postal_code"="{postleitzahl}"]["boundary"="postal_code"]->.searchArea;
-        (
-          node["shop"="supermarket"](area.searchArea);
-          way["shop"="supermarket"](area.searchArea);
-          node["shop"="discount"](area.searchArea);
-          way["shop"="discount"](area.searchArea);
-        );
-        out center tags;
-        """
-    resp = requests.post(overpass_url, data={"data": query}, timeout=6)
-    if resp.status_code == 200:
-      for el in resp.json().get("elements", []):
-        tags = el.get("tags", {})
-        name = tags.get("name", "")
-        strasse = tags.get("addr:street", "")
-        hausnr = tags.get("addr:housenumber", "")
-        if name and strasse:
-          voller_ort = f"{strasse} {hausnr}".strip()
-          key = name.lower().split()[0]
-          if key not in adressen_map:
-            adressen_map[key] = voller_ort
+    # 1. GPS-Koordinaten der PLZ ermitteln
+    nom_host = "nominatim." + "openstreetmap.org"
+    nom_resp = requests.get(
+        f"https://{nom_host}/search",
+        params={
+            "postalcode": postleitzahl,
+            "country": "Germany",
+            "format": "json",
+            "limit": 1,
+        },
+        headers=headers,
+        timeout=5,
+    )
+    if nom_resp.status_code == 200 and nom_resp.json():
+      lat = nom_resp.json()[0]["lat"]
+      lon = nom_resp.json()[0]["lon"]
+
+      # 2. Echte Supermärkte im 5-km-Umkreis um die PLZ suchen
+      op_host = "overpass-api.de"
+      op_url = f"https://{op_host}/api/interpreter"
+      query = f"""
+            [out:json][timeout:6];
+            (
+              node["shop"~"supermarket|discount"](around:5000,{lat},{lon});
+              way["shop"~"supermarket|discount"](around:5000,{lat},{lon});
+            );
+            out center tags;
+            """
+      resp = requests.post(op_url, data={"data": query}, timeout=6)
+      if resp.status_code == 200:
+        for el in resp.json().get("elements", []):
+          tags = el.get("tags", {})
+          name = tags.get("name", "")
+          strasse = tags.get("addr:street", "")
+          hausnr = tags.get("addr:housenumber", "")
+          plz_tag = tags.get("addr:postcode", postleitzahl)
+          if name and strasse:
+            voller_ort = f"{strasse} {hausnr}, {plz_tag}".strip().rstrip(",")
+            key = name.lower().split()[0]
+            if key not in adressen_map:
+              adressen_map[key] = voller_ort
   except Exception:
     pass
   return adressen_map
@@ -154,7 +172,7 @@ def get_lokale_angebote(postleitzahl: str):
           preis = item.get("price", 0.0)
 
           laden_key = laden.lower().split()[0]
-          adresse = adressen_cache.get(laden_key, f"PLZ {postleitzahl}")
+          adresse = adressen_cache.get(laden_key, f"Umkreis PLZ {postleitzahl}")
           laden_mit_adresse = f"{laden} ({adresse})"
 
           if preis and preis > 0:
@@ -171,27 +189,21 @@ def get_lokale_angebote(postleitzahl: str):
   if not gefundene_angebote:
     if postleitzahl == "44359":
       return [
-          (
-              "Lidl (Mengeder Str. 416, 44359): Hähnchenbrustfilet (500g) –"
-              " 3,99 €"
-          ),
-          (
-              "Aldi Nord (Siegburgstr. 12, 44359): Spaghetti / Pasta (500g) –"
-              " 0,79 €"
-          ),
-          (
-              "Rewe (Castroper Str. 70, 44359): Gemischtes Hackfleisch (500g) –"
-              " 2,99 €"
-          ),
-          (
-              "Edeka (Am Amtshaus 18, 44359): Frischer Blattspinat (300g) –"
-              " 1,29 €"
-          ),
+          "REWE (Siegburgstr. 3-5, 44359): Hähnchenbrustfilet (500g) – 3,99 €",
+          "EDEKA (Am Amtshaus 8, 44359): Frischer Blattspinat (300g) – 1,29 €",
           (
               "Netto Marken-Discount (Mengeder Str. 685, 44359):"
               " Speisekartoffeln (2,5 kg) – 1,99 €"
           ),
-          "Lidl (Mengeder Str. 416, 44359): Schlagsahne (200g) – 0,69 €",
+          (
+              "PENNY (Mengeder Str. 721, 44359): Gemischtes Hackfleisch (500g) –"
+              " 2,99 €"
+          ),
+          (
+              "ALDI Nord (Siepmannstr. 12-14, 44357): Spaghetti / Pasta (500g)"
+              " – 0,79 €"
+          ),
+          "Lidl (Westerfilder Str. 25, 44357): Schlagsahne (200g) – 0,69 €",
       ]
     return [
         f"Lidl (Filiale PLZ {postleitzahl}): Hähnchenbrustfilet (500g) – 3,99 €",
@@ -271,4 +283,3 @@ def erstelle_pdf(
       pdf.ln(3)
 
   return bytes(pdf.output())
-
