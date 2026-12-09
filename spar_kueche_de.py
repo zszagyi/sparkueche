@@ -1,4 +1,3 @@
-import time
 import urllib.parse
 from google import genai
 from helpers import (
@@ -121,23 +120,19 @@ if "einkaufsliste" not in st.session_state:
 if st.button("🚀 Wochenplan, Mengen, Preise & Einkaufsliste erstellen", key="btn_run_plan", type="primary", use_container_width=True):
   with st.spinner(f"Analysiere alle Fotos, Vorräte & Live-Angebote für PLZ {plz}..."):
     try:
-      client = genai.Client(api_key=api_key, http_options={"timeout": 35.0})
+      client = genai.Client(api_key=api_key)
       prompt = baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_modus, vorrat_text, aktuelle_angebote, zero_waste_aktiv, ablaufende_zutaten)
-      contents = [prompt] + ([Image.open(f) for f in uploaded_files] if uploaded_files else [])
+      contents = [prompt]
+      if uploaded_files:
+        for f in uploaded_files:
+          img = Image.open(f)
+          img.thumbnail((1024, 1024))
+          contents.append(img)
 
-      aktiv_modellek = []
-      try:
-        for m in client.models.list():
-          nev = m.name.replace("models/", "")
-          if "flash" in nev and "image" not in nev and "audio" not in nev and "tts" not in nev:
-            aktiv_modellek.append(nev)
-      except Exception:
-        pass
-
-      jeloltek = sorted(aktiv_modellek, reverse=True)[:3] + ["gemini-flash-latest", "gemini-3-flash-preview"]
+      jeloltek = ["gemini-2.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash-lite"]
       response = None
       utolso_hiba = ""
-      for modell_nev in dict.fromkeys(jeloltek):
+      for modell_nev in jeloltek:
         try:
           response = client.models.generate_content(model=modell_nev, contents=contents)
           break
@@ -146,7 +141,7 @@ if st.button("🚀 Wochenplan, Mengen, Preise & Einkaufsliste erstellen", key="b
           continue
 
       if response is None:
-        raise RuntimeError(f"Kein aktives Modell antwortet: {utolso_hiba}")
+        raise RuntimeError(f"Modell-Fehler: {utolso_hiba}")
 
       volle_antwort = response.text
       if "---LISTE_START---" in volle_antwort:
