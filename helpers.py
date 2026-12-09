@@ -124,7 +124,6 @@ def render_einkaufsliste_mit_logos(liste_text: str):
       )
   st.html(html_out + "</div>")
 import re
-
 @st.cache_data(ttl=86400)
 def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
   adressen_map, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
