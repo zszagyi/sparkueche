@@ -53,7 +53,17 @@ def get_store_badge_html(line_text: str):
 
 def normalize_brand(name: str) -> str:
   low = name.lower()
-  for brand in ["lidl", "aldi", "rewe", "edeka", "netto", "penny", "kaufland", "norma", "globus"]:
+  for brand in [
+      "lidl",
+      "aldi",
+      "rewe",
+      "edeka",
+      "netto",
+      "penny",
+      "kaufland",
+      "norma",
+      "globus",
+  ]:
     if brand in low:
       return brand
   if "e-center" in low or "e center" in low or "marktkauf" in low:
@@ -95,68 +105,89 @@ def render_einkaufsliste_mit_logos(liste_text: str):
       )
   html_out += "</div>"
   st.html(html_out)
-
-
-@st.cache_data(ttl=86400)
+  @st.cache_data(ttl=86400)
 def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
   adressen_map = {}
   best_dist = {}
   stadt_name = ""
+  lat, lon = None, None
 
   try:
     zip_host = "api." + "zippopotam.us"
-    zip_resp = requests.get(f"https://{zip_host}/de/{postleitzahl}", timeout=5)
+    zip_resp = requests.get(f"https://{zip_host}/de/{postleitzahl}", timeout=4)
     if zip_resp.status_code == 200:
       places = zip_resp.json().get("places", [])
       if places:
         lat = float(places[0]["latitude"])
         lon = float(places[0]["longitude"])
         stadt_name = places[0].get("place name", "")
-        radius_m = max(radius_km, 6) * 1000
-
-        query = f"""
-                [out:json][timeout:10];
-                (
-                  node["shop"~"supermarket|discount"](around:{radius_m},{lat},{lon});
-                  way["shop"~"supermarket|discount"](around:{radius_m},{lat},{lon});
-                );
-                out center tags;
-                """
-
-        overpass_servers = [
-            "https://overpass-api.de",
-            "https://kumi.systems",
-        ]
-
-        for op_url in overpass_servers:
-          try:
-            resp = requests.post(op_url, data={"data": query}, timeout=9)
-            if resp.status_code == 200:
-              elements = resp.json().get("elements", [])
-              if elements:
-                for el in elements:
-                  tags = el.get("tags", {})
-                  raw_name = tags.get("brand") or tags.get("name") or ""
-                  strasse = tags.get("addr:street", "")
-                  hausnr = tags.get("addr:housenumber", "")
-                  plz_tag = tags.get("addr:postcode", "")
-                  el_lat = el.get("lat") or el.get("center", {}).get("lat")
-                  el_lon = el.get("lon") or el.get("center", {}).get("lon")
-
-                  if raw_name and strasse and el_lat and el_lon:
-                    dist = (float(el_lat) - lat) ** 2 + (float(el_lon) - lon) ** 2
-                    key = normalize_brand(raw_name)
-                    if key and (key not in best_dist or dist < best_dist[key]):
-                      best_dist[key] = dist
-                      voller_ort = f"{strasse} {hausnr}".strip()
-                      if plz_tag:
-                        voller_ort += f", {plz_tag}"
-                      adressen_map[key] = voller_ort
-                break
-          except Exception:
-            continue
   except Exception:
     pass
+
+  op_path = "/api/interpreter"
+  overpass_servers = [
+      "https://overpass-api.de" + op_path,
+      "https://kumi.systems" + op_path,
+  ]
+
+  radius_m = max(radius_km, 5) * 1000
+  if lat is not None and lon is not None:
+    query = f"""
+        [out:json][timeout:10];
+        (
+          node["shop"~"supermarket|discount"](around:{radius_m},{lat},{lon});
+          way["shop"~"supermarket|discount"](around:{radius_m},{lat},{lon});
+        );
+        out center tags;
+        """
+  else:
+    query = f"""
+        [out:json][timeout:10];
+        area["postal_code"="{postleitzahl}"]["boundary"="postal_code"]->.searchArea;
+        (
+          node["shop"~"supermarket|discount"](area.searchArea);
+          way["shop"~"supermarket|discount"](area.searchArea);
+        );
+        out center tags;
+        """
+
+  for op_url in overpass_servers:
+    try:
+      resp = requests.post(op_url, data={"data": query}, timeout=9)
+      if resp.status_code == 200:
+        elements = resp.json().get("elements", [])
+        if elements:
+          for el in elements:
+            tags = el.get("tags", {})
+            raw_name = tags.get("brand") or tags.get("name") or ""
+            strasse = tags.get("addr:street", "")
+            hausnr = tags.get("addr:housenumber", "")
+            plz_tag = tags.get("addr:postcode", postleitzahl)
+            if not stadt_name and tags.get("addr:city"):
+              stadt_name = tags.get("addr:city", "")
+
+            el_lat = el.get("lat") or el.get("center", {}).get("lat")
+            el_lon = el.get("lon") or el.get("center", {}).get("lon")
+
+            if raw_name and strasse:
+              key = normalize_brand(raw_name)
+              if not key:
+                continue
+              if lat is not None and lon is not None and el_lat and el_lon:
+                dist = (float(el_lat) - lat) ** 2 + (float(el_lon) - lon) ** 2
+              else:
+                dist = 0
+
+              if key not in best_dist or dist < best_dist[key]:
+                best_dist[key] = dist
+                voller_ort = f"{strasse} {hausnr}".strip()
+                if plz_tag:
+                  voller_ort += f", {plz_tag}"
+                adressen_map[key] = voller_ort
+          if adressen_map:
+            break
+    except Exception:
+      continue
 
   return adressen_map, stadt_name
 
@@ -296,3 +327,4 @@ def erstelle_pdf(
       pdf.ln(3)
 
   return bytes(pdf.output())
+
