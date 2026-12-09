@@ -58,7 +58,80 @@ einkaufs_modus = st.sidebar.radio(
     ],
 )
 
-@st.cache_data(ttl=86400)
+def get_store_badge_html(line_text: str):
+  low = line_text.lower()
+  if "lidl" in low:
+    return (
+        '<span style="background:#0050AA; color:#FFF000; border:2px solid'
+        " #E60A14; padding:2px 8px; border-radius:6px; font-weight:900;"
+        ' font-size:13px; margin-right:6px;">LIDL</span>'
+    )
+  if "aldi" in low:
+    return (
+        '<span style="background:#001E78; color:#FFFFFF; border:2px solid'
+        " #F39200; padding:2px 8px; border-radius:6px; font-weight:900;"
+        ' font-size:13px; margin-right:6px;">ALDI</span>'
+    )
+  if "rewe" in low:
+    return (
+        '<span style="background:#CC071E; color:#FFFFFF; padding:3px 8px;'
+        " border-radius:6px; font-weight:900; font-size:13px;"
+        ' margin-right:6px;">REWE</span>'
+    )
+  if "edeka" in low:
+    return (
+        '<span style="background:#FFE500; color:#005AA9; border:1px solid'
+        " #005AA9; padding:2px 8px; border-radius:6px; font-weight:900;"
+        ' font-size:13px; margin-right:6px;">EDEKA</span>'
+    )
+  if "netto" in low:
+    return (
+        '<span style="background:#FFE500; color:#D4001A; padding:3px 8px;'
+        " border-radius:6px; font-weight:900; font-size:13px;"
+        ' margin-right:6px;">NETTO</span>'
+    )
+  if "penny" in low:
+    return (
+        '<span style="background:#CD1414; color:#FFE500; padding:3px 8px;'
+        " border-radius:6px; font-weight:900; font-size:13px;"
+        ' margin-right:6px;">PENNY</span>'
+    )
+  if "kaufland" in low:
+    return (
+        '<span style="background:#E10915; color:#FFFFFF; padding:3px 8px;'
+        " border-radius:6px; font-weight:900; font-size:13px;"
+        ' margin-right:6px;">KAUFLAND</span>'
+    )
+  return ""
+
+def render_einkaufsliste_mit_logos(liste_text: str):
+  html_out = (
+      '<div style="background:#FFFFFF; padding:16px; border-radius:12px;'
+      ' border:1px solid #E0E0E0; line-height:1.7;">'
+  )
+  for raw_line in liste_text.split("\n"):
+    line = raw_line.strip()
+    if not line:
+      continue
+    clean_header = line.replace("**", "").replace("### ", "").replace("## ", "")
+    badge = get_store_badge_html(clean_header)
+
+    if badge and not line.startswith("☐") and not line.startswith("-"):
+      clean_title = re.sub(r"^[^\w\s]+\s*", "", clean_header)
+      html_out += (
+          '<div style="margin-top:12px; margin-bottom:6px; padding-bottom:4px;'
+          f' border-bottom:1px solid #EEE;">{badge}<strong'
+          f' style="font-size:15px; color:#222;">{clean_title}</strong></div>'
+      )
+    else:
+      item_text = line.replace("**", "")
+      html_out += (
+          '<div style="padding-left:6px; font-size:14px;'
+          f' color:#333;">{item_text}</div>'
+      )
+  html_out += "</div>"
+  st.markdown(html_out, unsafe_allow_html=True)
+    @st.cache_data(ttl=86400)
 def get_filial_adressen(postleitzahl: str):
   adressen_map = {}
   try:
@@ -276,7 +349,6 @@ if "besucher_gezaehlt" not in st.session_state:
 
 st.sidebar.divider()
 st.sidebar.caption(f"👁️ Seitenaufrufe gesamt: **{szamlalo['db']}**")
-
 col1, col2 = st.columns(2)
 
 with col1:
@@ -418,7 +490,7 @@ if st.button(
             Schreibe hier exakt das Trennzeichen: ---LISTE_START---
             
             TEIL 2 (Kompakte Einkaufsliste fürs Handy):
-            Sortiere die Liste übersichtlich nach Supermärkten INKLUSIVE genauer Filialadresse (z. B. Lidl – Mengeder Str. 416). Nutze Checkboxen (☐), schreibe nur das auf, was wirklich gekauft werden muss (inkl. benötigter Packungsgröße), und nenne den Angebotspreis!
+            Sortiere die Liste übersichtlich nach Supermärkten INKLUSIVE genauer Filialadresse (z. B. Lidl – Mengeder Str. 416). Nutze keine bunten Punkte vor dem Ladennamen, sondern schreibe direkt den Ladennamen und die Adresse als Überschrift! Nutze Checkboxen (☐) für die Artikel, schreibe nur das auf, was wirklich gekauft werden muss (inkl. benötigter Packungsgröße), und nenne den Angebotspreis!
             """
 
       contents = [prompt]
@@ -468,11 +540,9 @@ if st.session_state.ergebnis:
         "Schicke dir die Liste per WhatsApp oder drucke den gesamten"
         " Wochenplan für den Kühlschrank aus!"
     )
-    st.text_area(
-        "Fertige Einkaufsliste:",
-        value=st.session_state.einkaufsliste,
-        height=280,
-    )
+
+    render_einkaufsliste_mit_logos(st.session_state.einkaufsliste)
+    st.markdown("<br>", unsafe_allow_html=True)
 
     whatsapp_text = urllib.parse.quote(
         f"🛒 Wochen-Einkaufsliste (PLZ {plz}):\n\n{st.session_state.einkaufsliste}"
@@ -496,3 +566,4 @@ if st.session_state.ergebnis:
         mime="application/pdf",
         use_container_width=True,
     )
+
