@@ -9,74 +9,80 @@ def get_store_badge_html(line_text: str):
     return (
         '<span style="background:#0050AA; color:#FFF000; border:2px solid'
         " #E60A14; padding:2px 8px; border-radius:6px; font-weight:900;"
-        ' font-size:13px; margin-right:6px;">LIDL</span>'
+        ' font-size:13px; margin-right:8px;">LIDL</span>'
     )
   if "aldi" in low:
     return (
         '<span style="background:#001E78; color:#FFFFFF; border:2px solid'
         " #F39200; padding:2px 8px; border-radius:6px; font-weight:900;"
-        ' font-size:13px; margin-right:6px;">ALDI</span>'
+        ' font-size:13px; margin-right:8px;">ALDI</span>'
     )
   if "rewe" in low:
     return (
         '<span style="background:#CC071E; color:#FFFFFF; padding:3px 8px;'
         " border-radius:6px; font-weight:900; font-size:13px;"
-        ' margin-right:6px;">REWE</span>'
+        ' margin-right:8px;">REWE</span>'
     )
   if "edeka" in low:
     return (
         '<span style="background:#FFE500; color:#005AA9; border:1px solid'
         " #005AA9; padding:2px 8px; border-radius:6px; font-weight:900;"
-        ' font-size:13px; margin-right:6px;">EDEKA</span>'
+        ' font-size:13px; margin-right:8px;">EDEKA</span>'
     )
   if "netto" in low:
     return (
         '<span style="background:#FFE500; color:#D4001A; padding:3px 8px;'
         " border-radius:6px; font-weight:900; font-size:13px;"
-        ' margin-right:6px;">NETTO</span>'
+        ' margin-right:8px;">NETTO</span>'
     )
   if "penny" in low:
     return (
         '<span style="background:#CD1414; color:#FFE500; padding:3px 8px;'
         " border-radius:6px; font-weight:900; font-size:13px;"
-        ' margin-right:6px;">PENNY</span>'
+        ' margin-right:8px;">PENNY</span>'
     )
   if "kaufland" in low:
     return (
         '<span style="background:#E10915; color:#FFFFFF; padding:3px 8px;'
         " border-radius:6px; font-weight:900; font-size:13px;"
-        ' margin-right:6px;">KAUFLAND</span>'
+        ' margin-right:8px;">KAUFLAND</span>'
     )
   return ""
 
 def render_einkaufsliste_mit_logos(liste_text: str):
   html_out = (
-      '<div style="background:#FFFFFF; padding:16px; border-radius:12px;'
-      ' border:1px solid #E0E0E0; line-height:1.7;">'
+      '<div style="background-color:#FFFFFF; padding:16px;'
+      " border-radius:12px; border:1px solid #E0E0E0;"
+      ' font-family:sans-serif; line-height:1.7;">'
   )
   for raw_line in liste_text.split("\n"):
     line = raw_line.strip()
     if not line:
       continue
     clean_header = (
-        line.replace("**", "").replace("### ", "").replace("## ", "").lstrip("-*• ")
+        line.replace("**", "")
+        .replace("### ", "")
+        .replace("## ", "")
+        .replace("# ", "")
+        .lstrip("-*• ")
     )
     badge = get_store_badge_html(clean_header)
 
-    if badge and "☐" not in line and "[ ]" not in line:
+    if badge and "☐" not in line and "[ ]" not in line and "€" not in line:
       html_out += (
-          '<div style="margin-top:12px; margin-bottom:6px; padding-bottom:4px;'
-          f' border-bottom:1px solid #EEE;">{badge}<strong'
-          f' style="font-size:15px; color:#222;">{clean_header}</strong></div>'
+          '<div style="margin-top:14px; margin-bottom:6px; padding-bottom:6px;'
+          ' border-bottom:1px solid #EEEEEE; display:flex; align-items:center;'
+          f' flex-wrap:wrap;">{badge}<strong style="font-size:15px;'
+          f' color:#111111;">{clean_header}</strong></div>'
       )
     else:
       item_text = line.replace("**", "")
       html_out += (
-          '<div style="padding-left:6px; font-size:14px;'
-          f' color:#333;">{item_text}</div>'
+          '<div style="padding-left:6px; font-size:14px; color:#333333;'
+          f' margin-bottom:3px;">{item_text}</div>'
       )
   html_out += "</div>"
-  st.markdown(html_out, unsafe_allow_html=True)
+  st.html(html_out)
 
 @st.cache_data(ttl=86400)
 def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
@@ -283,4 +289,3 @@ def erstelle_pdf(
       pdf.ln(3)
 
   return bytes(pdf.output())
-
