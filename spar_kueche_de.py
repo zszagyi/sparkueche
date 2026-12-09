@@ -1,62 +1,7 @@
 import re
-import time
-import urllib.parse
 from fpdf import FPDF
-from google import genai
-from PIL import Image
 import requests
 import streamlit as st
-
-st.set_page_config(
-    page_title="SparKüche PRO – Wochenplaner & Angebots-Finder",
-    page_icon="🛒",
-    layout="wide",
-)
-
-st.title("🛒 SparKüche PRO – Dein smarter Wochenplaner & Reste-Retter")
-st.markdown(
-    "Plane deine Woche mit dem, was du noch im Kühlschrank hast – kombiniert"
-    " mit den **echten, aktuellen Supermarkt-Angeboten inklusive genauer"
-    " Filialadresse**!"
-)
-
-api_key = st.secrets["GEMINI_API_KEY"]
-
-st.sidebar.header("⚙️ Einstellungen")
-plz = st.sidebar.text_input("Deine Postleitzahl (PLZ):", value="44359", max_chars=5)
-radius = st.sidebar.slider("Umkreis für Angebote (km):", 1, 15, 3)
-
-st.sidebar.divider()
-personen = st.sidebar.number_input(
-    "Für wie viele Personen?", min_value=1, max_value=10, value=2
-)
-tage = st.sidebar.slider("Für wie viele Tage planen?", 1, 7, 5)
-ernaehrung = st.sidebar.selectbox(
-    "Ernährungsweise / Vorlieben:",
-    [
-        "Klassisch / Hausmannskost",
-        "Vegetarisch",
-        "Schnelle Küche (max. 30 Min.)",
-        "Laktosefrei",
-    ],
-)
-
-st.sidebar.divider()
-st.sidebar.subheader("💰 Budget & Einkaufs-Modus")
-budget_limit = st.sidebar.slider(
-    "Maximales Wochenbudget für Einkäufe (€):",
-    min_value=10,
-    max_value=150,
-    value=35,
-    step=5,
-)
-einkaufs_modus = st.sidebar.radio(
-    "Einkaufs-Strategie:",
-    [
-        "Alle Supermärkte (maximale Ersparnis)",
-        "Nur 1 Supermarkt (maximal bequem)",
-    ],
-)
 
 def get_store_badge_html(line_text: str):
   low = line_text.lower()
@@ -131,7 +76,8 @@ def render_einkaufsliste_mit_logos(liste_text: str):
       )
   html_out += "</div>"
   st.markdown(html_out, unsafe_allow_html=True)
-    @st.cache_data(ttl=86400)
+
+@st.cache_data(ttl=86400)
 def get_filial_adressen(postleitzahl: str):
   adressen_map = {}
   try:
@@ -325,6 +271,161 @@ def erstelle_pdf(
       pdf.ln(3)
 
   return bytes(pdf.output())
+  def baue_prompt(
+    plz,
+    radius,
+    tage,
+    personen,
+    ernaehrung,
+    budget_limit,
+    einkaufs_modus,
+    vorrat_text,
+    aktuelle_angebote,
+    zero_waste_aktiv,
+    ablaufende_zutaten,
+):
+  angebote_text = "\n".join(aktuelle_angebote)
+
+  vorrat_info = (
+      vorrat_text.strip()
+      if vorrat_text.strip()
+      else (
+          "Keine zusätzlichen Text-Vorräte angegeben (nutze nur eventuelle"
+          " Fotos oder plane direkt mit den Supermarkt-Angeboten)."
+      )
+  )
+
+  zero_waste_anweisung = ""
+  if zero_waste_aktiv:
+    prioritaet_zeile = ""
+    if ablaufende_zutaten.strip():
+      prioritaet_zeile = (
+          "- Verbrauche mit höchster Priorität diese bald ablaufenden Zutaten:"
+          f" {ablaufende_zutaten.strip()}!\n"
+      )
+
+    zero_waste_anweisung = f"""
+        STRIKTE ZERO-WASTE-REGELN:
+        {prioritaet_zeile}- Wenn aus einer gekauften Angebotspackung (z. B. 2,5 kg Kartoffeln, 500g Hähnchenbrust oder 200g Sahne) nach einem Gericht noch etwas übrig bleibt, MUSST du zwingend ein zweites Gericht einplanen (sofern mehr als 1 Tag geplant wird), damit nichts im Müll landet!
+        - Kennzeichne im Wochenplan deutlich, wo Reste verwertet werden (z. B. [♻️ Reste-Verwertung: nutzt die restliche Sahne von Tag 2]).
+        """
+
+  if "Nur 1 Supermarkt" in einkaufs_modus:
+    modus_anweisung = (
+        "- WICHTIGE EINKAUFS-STRATEGIE (NUR 1 SUPERMARKT): Wähle aus der"
+        " Angebotsliste EINEN einzigen Supermarkt (inkl. Filialadresse), bei"
+        " dem der Gesamteinkauf am günstigsten und sinnvollsten ist, und plane"
+        " ALLE Einkäufe ausschließlich für diese eine Filiale!"
+    )
+  else:
+    modus_anweisung = (
+        "- EINKAUFS-STRATEGIE: Nutze die besten Angebote über alle verfügbaren"
+        " Supermärkte hinweg für die maximale Gesamtersparnis."
+    )
+
+  return f"""
+    Du bist ein erfahrener, sparsamer Familienkoch, Ernährungsberater und Einkaufsplaner in Deutschland (PLZ: {plz}).
+    Deine Aufgabe: Erstelle einen abwechslungsreichen {tage}-Tage-Speiseplan (Hauptmahlzeiten) für {personen} Personen (Ernährungsweise: {ernaehrung}).
+    
+    BUDGET & EINKAUFS-STRATEGIE:
+    - MAXIMALES WOCHENBUDGET: Die gesamten Einkaufskosten für die fehlenden Zutaten DÜRFEN {budget_limit},00 € NICHT ÜBERSCHREITEN! Passe die Rezepte und Zutaten so an, dass du sicher innerhalb dieses Budgets bleibst.
+    {modus_anweisung}
+    
+    KÜCHENSTIL & GESCHMACK:
+    - Plane beliebte, alltagstaugliche Gerichte für die deutsche Küche (z. B. Pfannengerichte, Aufläufe, Eintöpfe, Bratkartoffel-Variationen, Pasta, Geschnetzeltes), die jedem schmecken und ohne exotische Spezialzutaten auskommen.
+    
+    VORHANDENE ZUTATEN ZU HAUSE:
+    - Textangabe: {vorrat_info}
+    - Fotos: Falls Fotos hochgeladen wurden, erkenne alle sichtbaren Lebensmittel daraus und nutze sie vorrangig. Falls weder Fotos noch Textvorräte vorhanden sind, erfinde KEINE Vorräte, sondern plane komplett mit den Supermarkt-Angeboten!
+    
+    AKTUELLE SUPERMARKT-ANGEBOTE INKLUSIVE GENAUER FILIALADRESSE (PLZ {plz}, {radius} km Umkreis):
+    {angebote_text}
+    
+    {zero_waste_anweisung}
+    
+    WICHTIGE VORGABEN FÜR MENGEN, PREISE UND ADRESSEN:
+    - Liste bei JEDEM Tag exakt auf, welche Zutaten und wie viel Gramm / Milliliter / Stück davon für {personen} Personen benötigt werden (z. B. "250g Hähnchenbrust, 150g Reis, 100g Schmand").
+    - Berechne für JEDES Gericht den realistischen Gesamtpreis (in €) sowie den Preis pro Portion (in €) basierend auf den Supermarkt-Angebotspreisen und anteiligen Kosten für Vorräte!
+    - Nenne beim Einkauf IMMER den Supermarkt inklusive seiner genauen Straße und Hausnummer aus der Angebotsliste!
+    
+    Teile deine Antwort exakt durch dieses Trennzeichen in 2 Bereiche: ---LISTE_START---
+    
+    TEIL 1 (Wochenplan, Mengen & Preiskalkulation):
+    1. **Erkannte Vorräte zu Hause** (aus Fotos und Text zusammengefasst – oder Hinweis, dass direkt mit den Angeboten geplant wurde)
+    2. **{tage}-Tage-Wochenplan** – Strukturiere jeden Tag genau so:
+       * **Tag X: [Name des Gerichts]** | 💰 **Gesamtpreis: ca. X,XX €** (ca. X,XX € pro Person)
+       * **Zutaten & Mengen ({personen} Pers.):** [Exakte Liste mit Gramm/ml/Stück]
+       * **Zubereitung:** [Kurze Anleitung in 2–3 Sätzen + Hinweis auf genutzte Angebots-/Reste-Zutaten]
+    3. **♻️ Zero-Waste-Bilanz** (wie wurden angebrochene Packungen komplett aufgebraucht?)
+    4. **💰 Wochen-Gesamtkosten, Budget-Check (Limit: {budget_limit} €) & Ersparnis** in Euro.
+    
+    Schreibe hier exakt das Trennzeichen: ---LISTE_START---
+    
+    TEIL 2 (Kompakte Einkaufsliste fürs Handy):
+    Sortiere die Liste übersichtlich nach Supermärkten INKLUSIVE genauer Filialadresse (z. B. Lidl – Mengeder Str. 416). Nutze keine bunten Punkte vor dem Ladennamen, sondern schreibe direkt den Ladennamen und die Adresse als Überschrift! Nutze Checkboxen (☐) für die Artikel, schreibe nur das auf, was wirklich gekauft werden muss (inkl. benötigter Packungsgröße), und nenne den Angebotspreis!
+    """
+import time
+import urllib.parse
+from google import genai
+from helpers import (
+    erstelle_pdf,
+    get_lokale_angebote,
+    render_einkaufsliste_mit_logos,
+)
+from PIL import Image
+from prompts import baue_prompt
+import streamlit as st
+
+st.set_page_config(
+    page_title="SparKüche PRO – Wochenplaner & Angebots-Finder",
+    page_icon="🛒",
+    layout="wide",
+)
+
+st.title("🛒 SparKüche PRO – Dein smarter Wochenplaner & Reste-Retter")
+st.markdown(
+    "Plane deine Woche mit dem, was du noch im Kühlschrank hast – kombiniert"
+    " mit den **echten, aktuellen Supermarkt-Angeboten inklusive genauer"
+    " Filialadresse**!"
+)
+
+api_key = st.secrets["GEMINI_API_KEY"]
+
+st.sidebar.header("⚙️ Einstellungen")
+plz = st.sidebar.text_input("Deine Postleitzahl (PLZ):", value="44359", max_chars=5)
+radius = st.sidebar.slider("Umkreis für Angebote (km):", 1, 15, 3)
+
+st.sidebar.divider()
+personen = st.sidebar.number_input(
+    "Für wie viele Personen?", min_value=1, max_value=10, value=2
+)
+tage = st.sidebar.slider("Für wie viele Tage planen?", 1, 7, 5)
+ernaehrung = st.sidebar.selectbox(
+    "Ernährungsweise / Vorlieben:",
+    [
+        "Klassisch / Hausmannskost",
+        "Vegetarisch",
+        "Schnelle Küche (max. 30 Min.)",
+        "Laktosefrei",
+    ],
+)
+
+st.sidebar.divider()
+st.sidebar.subheader("💰 Budget & Einkaufs-Modus")
+budget_limit = st.sidebar.slider(
+    "Maximales Wochenbudget für Einkäufe (€):",
+    min_value=10,
+    max_value=150,
+    value=35,
+    step=5,
+)
+einkaufs_modus = st.sidebar.radio(
+    "Einkaufs-Strategie:",
+    [
+        "Alle Supermärkte (maximale Ersparnis)",
+        "Nur 1 Supermarkt (maximal bequem)",
+    ],
+)
 
 with st.spinner(
     f"Suche Supermärkte, Adressen & Angebote für PLZ {plz}..."
@@ -349,6 +450,7 @@ if "besucher_gezaehlt" not in st.session_state:
 
 st.sidebar.divider()
 st.sidebar.caption(f"👁️ Seitenaufrufe gesamt: **{szamlalo['db']}**")
+
 col1, col2 = st.columns(2)
 
 with col1:
@@ -411,87 +513,19 @@ if st.button(
   ):
     try:
       client = genai.Client(api_key=api_key)
-      angebote_text = "\n".join(aktuelle_angebote)
-
-      vorrat_info = (
-          vorrat_text.strip()
-          if vorrat_text.strip()
-          else (
-              "Keine zusätzlichen Text-Vorräte angegeben (nutze nur eventuelle"
-              " Fotos oder plane direkt mit den Supermarkt-Angeboten)."
-          )
+      prompt = baue_prompt(
+          plz,
+          radius,
+          tage,
+          personen,
+          ernaehrung,
+          budget_limit,
+          einkaufs_modus,
+          vorrat_text,
+          aktuelle_angebote,
+          zero_waste_aktiv,
+          ablaufende_zutaten,
       )
-
-      zero_waste_anweisung = ""
-      if zero_waste_aktiv:
-        prioritaet_zeile = ""
-        if ablaufende_zutaten.strip():
-          prioritaet_zeile = (
-              "- Verbrauche mit höchster Priorität diese bald ablaufenden"
-              f" Zutaten: {ablaufende_zutaten.strip()}!\n"
-          )
-
-        zero_waste_anweisung = f"""
-                STRIKTE ZERO-WASTE-REGELN:
-                {prioritaet_zeile}- Wenn aus einer gekauften Angebotspackung (z. B. 2,5 kg Kartoffeln, 500g Hähnchenbrust oder 200g Sahne) nach einem Gericht noch etwas übrig bleibt, MUSST du zwingend ein zweites Gericht einplanen (sofern mehr als 1 Tag geplant wird), damit nichts im Müll landet!
-                - Kennzeichne im Wochenplan deutlich, wo Reste verwertet werden (z. B. [♻️ Reste-Verwertung: nutzt die restliche Sahne von Tag 2]).
-                """
-
-      modus_anweisung = ""
-      if "Nur 1 Supermarkt" in einkaufs_modus:
-        modus_anweisung = (
-            "- WICHTIGE EINKAUFS-STRATEGIE (NUR 1 SUPERMARKT): Wähle aus der"
-            " Angebotsliste EINEN einzigen Supermarkt (inkl. Filialadresse),"
-            " bei dem der Gesamteinkauf am günstigsten und sinnvollsten ist,"
-            " und plane ALLE Einkäufe ausschließlich für diese eine Filiale!"
-        )
-      else:
-        modus_anweisung = (
-            "- EINKAUFS-STRATEGIE: Nutze die besten Angebote über alle"
-            " verfügbaren Supermärkte hinweg für die maximale Gesamtersparnis."
-        )
-
-      prompt = f"""
-            Du bist ein erfahrener, sparsamer Familienkoch, Ernährungsberater und Einkaufsplaner in Deutschland (PLZ: {plz}).
-            Deine Aufgabe: Erstelle einen abwechslungsreichen {tage}-Tage-Speiseplan (Hauptmahlzeiten) für {personen} Personen (Ernährungsweise: {ernaehrung}).
-            
-            BUDGET & EINKAUFS-STRATEGIE:
-            - MAXIMALES WOCHENBUDGET: Die gesamten Einkaufskosten für die fehlenden Zutaten DÜRFEN {budget_limit},00 € NICHT ÜBERSCHREITEN! Passe die Rezepte und Zutaten so an, dass du sicher innerhalb dieses Budgets bleibst.
-            {modus_anweisung}
-            
-            KÜCHENSTIL & GESCHMACK:
-            - Plane beliebte, alltagstaugliche Gerichte für die deutsche Küche (z. B. Pfannengerichte, Aufläufe, Eintöpfe, Bratkartoffel-Variationen, Pasta, Geschnetzeltes), die jedem schmecken und ohne exotische Spezialzutaten auskommen.
-            
-            VORHANDENE ZUTATEN ZU HAUSE:
-            - Textangabe: {vorrat_info}
-            - Fotos: Falls Fotos hochgeladen wurden, erkenne alle sichtbaren Lebensmittel daraus und nutze sie vorrangig. Falls weder Fotos noch Textvorräte vorhanden sind, erfinde KEINE Vorräte, sondern plane komplett mit den Supermarkt-Angeboten!
-            
-            AKTUELLE SUPERMARKT-ANGEBOTE INKLUSIVE GENAUER FILIALADRESSE (PLZ {plz}, {radius} km Umkreis):
-            {angebote_text}
-            
-            {zero_waste_anweisung}
-            
-            WICHTIGE VORGABEN FÜR MENGEN, PREISE UND ADRESSEN:
-            - Liste bei JEDEM Tag exakt auf, welche Zutaten und wie viel Gramm / Milliliter / Stück davon für {personen} Personen benötigt werden (z. B. "250g Hähnchenbrust, 150g Reis, 100g Schmand").
-            - Berechne für JEDES Gericht den realistischen Gesamtpreis (in €) sowie den Preis pro Portion (in €) basierend auf den Supermarkt-Angebotspreisen und anteiligen Kosten für Vorräte!
-            - Nenne beim Einkauf IMMER den Supermarkt inklusive seiner genauen Straße und Hausnummer aus der Angebotsliste!
-            
-            Teile deine Antwort exakt durch dieses Trennzeichen in 2 Bereiche: ---LISTE_START---
-            
-            TEIL 1 (Wochenplan, Mengen & Preiskalkulation):
-            1. **Erkannte Vorräte zu Hause** (aus Fotos und Text zusammengefasst – oder Hinweis, dass direkt mit den Angeboten geplant wurde)
-            2. **{tage}-Tage-Wochenplan** – Strukturiere jeden Tag genau so:
-               * **Tag X: [Name des Gerichts]** | 💰 **Gesamtpreis: ca. X,XX €** (ca. X,XX € pro Person)
-               * **Zutaten & Mengen ({personen} Pers.):** [Exakte Liste mit Gramm/ml/Stück]
-               * **Zubereitung:** [Kurze Anleitung in 2–3 Sätzen + Hinweis auf genutzte Angebots-/Reste-Zutaten]
-            3. **♻️ Zero-Waste-Bilanz** (wie wurden angebrochene Packungen komplett aufgebraucht?)
-            4. **💰 Wochen-Gesamtkosten, Budget-Check (Limit: {budget_limit} €) & Ersparnis** in Euro.
-            
-            Schreibe hier exakt das Trennzeichen: ---LISTE_START---
-            
-            TEIL 2 (Kompakte Einkaufsliste fürs Handy):
-            Sortiere die Liste übersichtlich nach Supermärkten INKLUSIVE genauer Filialadresse (z. B. Lidl – Mengeder Str. 416). Nutze keine bunten Punkte vor dem Ladennamen, sondern schreibe direkt den Ladennamen und die Adresse als Überschrift! Nutze Checkboxen (☐) für die Artikel, schreibe nur das auf, was wirklich gekauft werden muss (inkl. benötigter Packungsgröße), und nenne den Angebotspreis!
-            """
 
       contents = [prompt]
       if uploaded_files:
@@ -528,7 +562,7 @@ if st.button(
 
 if st.session_state.ergebnis:
   st.divider()
-  res_col1, res_col2 = st.columns([2, 1])
+  res_col1, res_col2 = st.columns((2, 1))
 
   with res_col1:
     st.subheader("🍽️ Dein persönlicher Wochenplan, Mengen & Preiskalkulation")
@@ -542,7 +576,7 @@ if st.session_state.ergebnis:
     )
 
     render_einkaufsliste_mit_logos(st.session_state.einkaufsliste)
-    st.markdown("<br>", unsafe_allow_html=True)
+    st.write("")
 
     whatsapp_text = urllib.parse.quote(
         f"🛒 Wochen-Einkaufsliste (PLZ {plz}):\n\n{st.session_state.einkaufsliste}"
