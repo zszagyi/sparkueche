@@ -80,6 +80,7 @@ def render_einkaufsliste_mit_logos(liste_text: str):
 @st.cache_data(ttl=86400)
 def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
   adressen_map = {}
+  best_dist = {}
   headers = {"User-Agent": "SparKuecheDE/1.0"}
   try:
     nom_host = "nominatim." + "openstreetmap.org"
@@ -95,8 +96,8 @@ def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
         timeout=5,
     )
     if nom_resp.status_code == 200 and nom_resp.json():
-      lat = nom_resp.json()[0]["lat"]
-      lon = nom_resp.json()[0]["lon"]
+      lat = float(nom_resp.json()[0]["lat"])
+      lon = float(nom_resp.json()[0]["lon"])
       radius_m = radius_km * 1000
 
       op_host = "overpass-api.de"
@@ -117,12 +118,17 @@ def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
           strasse = tags.get("addr:street", "")
           hausnr = tags.get("addr:housenumber", "")
           plz_tag = tags.get("addr:postcode", "")
-          if name and strasse:
-            voller_ort = f"{strasse} {hausnr}".strip()
-            if plz_tag:
-              voller_ort += f", {plz_tag}"
+          el_lat = el.get("lat") or el.get("center", {}).get("lat")
+          el_lon = el.get("lon") or el.get("center", {}).get("lon")
+
+          if name and strasse and el_lat and el_lon:
+            dist = (float(el_lat) - lat) ** 2 + (float(el_lon) - lon) ** 2
             key = name.lower().split()[0]
-            if key not in adressen_map:
+            if key not in best_dist or dist < best_dist[key]:
+              best_dist[key] = dist
+              voller_ort = f"{strasse} {hausnr}".strip()
+              if plz_tag:
+                voller_ort += f", {plz_tag}"
               adressen_map[key] = voller_ort
   except Exception:
     pass
