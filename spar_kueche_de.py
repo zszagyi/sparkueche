@@ -118,6 +118,24 @@ if "ergebnis" not in st.session_state:
 if "einkaufsliste" not in st.session_state:
   st.session_state.einkaufsliste = ""
 
+@st.cache_data(ttl=3600)
+def get_live_gemini_models(key: str):
+  c = genai.Client(api_key=key)
+  flash_list = []
+  other_list = []
+  for m in c.models.list():
+    name = m.name.replace("models/", "")
+    methods = getattr(m, "supported_actions", None) or getattr(m, "supported_generation_methods", None) or []
+    if methods and "generateContent" not in methods:
+      continue
+    if any(x in name for x in ["image", "audio", "tts", "embedding", "aqa", "2.5", "2.0", "1.5"]):
+      continue
+    if "flash" in name:
+      flash_list.append(name)
+    elif "gemini" in name:
+      other_list.append(name)
+  return sorted(flash_list, reverse=True) + sorted(other_list, reverse=True)
+
 if st.button("🚀 Wochenplan, Mengen, Preise & Einkaufsliste erstellen", key="btn_run_plan", type="primary", use_container_width=True):
   with st.spinner(f"Analysiere alle Fotos, Vorräte & Live-Angebote für PLZ {plz}..."):
     try:
@@ -130,19 +148,22 @@ if st.button("🚀 Wochenplan, Mengen, Preise & Einkaufsliste erstellen", key="b
           img.thumbnail((800, 800))
           contents.append(img)
 
-      jeloltek = ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview"]
+      jeloltek = get_live_gemini_models(api_key)
+      if not jeloltek:
+        jeloltek = ["gemini-flash-latest", "gemini-pro-latest"]
+
       response = None
       utolso_hiba = ""
-      for modell_nev in jeloltek:
+      for modell_nev in jeloltek[:4]:
         try:
           response = client.models.generate_content(model=modell_nev, contents=contents)
           break
         except Exception as err:
-          utolso_hiba = str(err)
-          time.sleep(1)
+          utolso_hiba = f"{modell_nev}: {err}"
+          time.sleep(0.5)
 
       if response is None:
-        raise RuntimeError(f"Modell-Fehler: {utolso_hiba}")
+        raise RuntimeError(f"Verfügbare Modelle getestet ({jeloltek}), Fehler: {utolso_hiba}")
 
       volle_antwort = response.text
       if "---LISTE_START---" in volle_antwort:
