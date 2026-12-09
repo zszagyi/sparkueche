@@ -13,6 +13,25 @@ BADGES = {
     "kaufland": ("#E10915", "#FFFFFF", "none", "KAUFLAND"),
 }
 
+FALLBACK_IDS = {
+    "chicken": "syq3r51487430681.jpg",
+    "hähnchen": "syq3r51487430681.jpg",
+    "paprikash": "syq3r51487430681.jpg",
+    "goulash": "1525876468.jpg",
+    "gulasch": "1525876468.jpg",
+    "beef": "1525876468.jpg",
+    "hack": "1525876468.jpg",
+    "pasta": "ustsqw1468250014.jpg",
+    "spaghetti": "ustsqw1468250014.jpg",
+    "nudel": "ustsqw1468250014.jpg",
+    "potato": "wyrqqq1468233628.jpg",
+    "kartoffel": "wyrqqq1468233628.jpg",
+    "soup": "1529446352.jpg",
+    "suppe": "1529446352.jpg",
+    "eintopf": "1529446352.jpg",
+    "default": "llcbn01574260722.jpg",
+}
+
 def normalize_brand(name: str) -> str:
   low = name.lower()
   for b in ["lidl", "aldi", "rewe", "edeka", "netto", "penny", "kaufland"]:
@@ -34,58 +53,45 @@ def get_store_badge_html(line_text: str):
   return ""
 
 @st.cache_data(ttl=86400)
-def get_food_image(keyword: str):
+def get_food_image_url(search_text: str) -> str:
   d = chr(46)
-  mdb_base = f"https://www{d}themealdb{d}com"
-  clean_kw = re.sub(r"[^a-zA-Z\s]", "", keyword).strip()
-  words = [w for w in clean_kw.split() if len(w) > 2]
-  queries = [clean_kw] + words + ["chicken", "pasta", "beef", "soup"]
-
-  for q in queries:
-    if not q:
-      continue
+  base = f"https://www{d}themealdb{d}com"
+  clean = re.sub(r"[^a-zA-ZäöüÄÖÜß\s]", "", search_text).strip()
+  words = [w for w in clean.split() if len(w) > 3]
+  for q in ([clean] + words)[:4]:
     try:
       r = requests.get(
-          f"{mdb_base}/api/json/v1/1/search.php", params={"s": q}, timeout=3
+          f"{base}/api/json/v1/1/search.php", params={"s": q}, timeout=2
       )
       if r.status_code == 200 and r.json().get("meals"):
-        img_url = r.json()["meals"][0]["strMealThumb"]
-        img_resp = requests.get(img_url, timeout=4)
-        if img_resp.status_code == 200:
-          return img_resp.content
+        return r.json()["meals"][0]["strMealThumb"]
     except Exception:
-      continue
-
-  try:
-    fallback_resp = requests.get(
-        f"{mdb_base}/images/media/meals/ustsqw1468250014.jpg", timeout=4
-    )
-    if fallback_resp.status_code == 200:
-      return fallback_resp.content
-  except Exception:
-    pass
-  return None
+      pass
+  low = search_text.lower()
+  for key, img_id in FALLBACK_IDS.items():
+    if key in low:
+      return f"{base}/images/media/meals/{img_id}"
+  return f"{base}/images/media/meals/{FALLBACK_IDS['default']}"
 
 def render_wochenplan_mit_bildern(plan_text: str):
-  blocks = re.split(r"(?=(?:[\*\-#\s]*)\*\*Tag \d+:)", plan_text)
+  blocks = re.split(r"(?=(?:[\*\-#\s]*)\**Tag \d+:)", plan_text)
   for block in blocks:
     b = block.strip()
     if not b:
       continue
-    m = re.search(r"\[IMG:\s*(.*?)\]", b)
-    if m:
+    if re.search(r"Tag \d+:", b):
+      m = re.search(r"\[IMG:\s*(.*?)\]", b)
+      kw = m.group(1) if m else b.split("\n")[0]
       clean_b = re.sub(r"\[IMG:\s*.*?\]", "", b).strip()
-      img_bytes = get_food_image(m.group(1))
+      img_url = get_food_image_url(kw)
       with st.container(border=True):
         c_img, c_txt = st.columns((1, 2.5))
         with c_img:
-          if img_bytes:
-            st.image(img_bytes, use_container_width=True)
+          st.image(img_url, use_container_width=True)
         with c_txt:
           st.markdown(clean_b)
     else:
       st.markdown(b)
-
 def render_einkaufsliste_mit_logos(liste_text: str):
   html_out = (
       '<div style="background:#FFFFFF; padding:16px; border-radius:12px;'
@@ -176,7 +182,6 @@ def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
     except Exception:
       continue
   return adressen_map, stadt_name
-
 @st.cache_data(ttl=3600)
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 5):
   d = chr(46)
@@ -288,3 +293,4 @@ def erstelle_pdf(
       else:
         pdf.ln(3)
   return bytes(pdf.output())
+        
