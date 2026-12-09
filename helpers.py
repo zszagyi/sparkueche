@@ -1,7 +1,5 @@
-import io
 import re
 from fpdf import FPDF
-from PIL import Image, ImageDraw
 import requests
 import streamlit as st
 
@@ -16,11 +14,12 @@ BADGES = {
 }
 
 DISH_STYLES = [
-    (("hähnchen", "chicken", "huhn", "pute", "tavuk", "csirke"), ("#FFF3E0", "#E65100", "GEFLÜGEL & PFANNE")),
-    (("gulasch", "goulash", "rind", "hack", "köfte", "pörkölt", "beef"), ("#FFEBEE", "#B71C1C", "HERZHAFTE KÜCHE")),
-    (("pasta", "spaghetti", "nudel", "auflauf", "börek", "pierogi"), ("#FFFDE7", "#F57F17", "PASTA & OFEN")),
-    (("kartoffel", "potato", "krumpli", "eintopf", "suppe", "soup"), ("#E8F5E9", "#1B5E20", "EINTOPF & KARTOFFEL")),
+    (("hähnchen", "chicken", "huhn", "pute", "tavuk", "csirke"), ("#FFF3E0", "#E65100", "🍗", "GEFLÜGEL")),
+    (("gulasch", "goulash", "rind", "hack", "köfte", "pörkölt", "beef"), ("#FFEBEE", "#B71C1C", "🥘", "HERZHAFT")),
+    (("pasta", "spaghetti", "nudel", "auflauf", "börek", "pierogi"), ("#FFFDE7", "#F57F17", "🍝", "PASTA & OFEN")),
+    (("kartoffel", "potato", "krumpli", "eintopf", "suppe", "soup"), ("#E8F5E9", "#1B5E20", "🍲", "EINTOPF")),
 ]
+
 
 def normalize_brand(name: str) -> str:
   low = name.lower()
@@ -30,6 +29,7 @@ def normalize_brand(name: str) -> str:
   if any(x in low for x in ["e-center", "e center", "marktkauf"]):
     return "edeka"
   return low.split()[0] if low.split() else ""
+
 
 def get_store_badge_html(line_text: str):
   brand = normalize_brand(line_text)
@@ -42,36 +42,32 @@ def get_store_badge_html(line_text: str):
     )
   return ""
 
-def create_dish_card_image(title_line: str):
+
+def render_dish_svg_card(title_line: str):
   low = title_line.lower()
-  bg_col, acc_col, category = ("#E3F2FD", "#0D47A1", "TAGESGERICHT")
+  bg_col, acc_col, emoji, category = ("#E3F2FD", "#0D47A1", "🍽️", "TAGESMENÜ")
   for keywords, style in DISH_STYLES:
     if any(k in low for k in keywords):
-      bg_col, acc_col, category = style
+      bg_col, acc_col, emoji, category = style
       break
-
-  tag_match = re.search(r"Tag\s*(\d+)", title_line)
+  tag_match = re.search(r"Tag\s*(\d+)", title_line, re.IGNORECASE)
   tag_label = f"TAG {tag_match.group(1)}" if tag_match else "MENÜ"
+  st.html(
+      f'<div style="background:{bg_col}; border:2px solid {acc_col};'
+      " border-radius:14px; padding:14px; text-align:center;"
+      f' font-family:sans-serif;"><div style="background:{acc_col};'
+      " color:#FFFFFF; font-weight:800; font-size:12px; padding:4px 8px;"
+      f' border-radius:6px; letter-spacing:1px; margin-bottom:10px;">{tag_label}</div>'
+      f'<div style="font-size:46px; line-height:1.2; margin:6px 0;">{emoji}</div>'
+      f'<div style="color:{acc_col}; font-weight:800; font-size:11px;'
+      f' margin-top:8px; letter-spacing:0.5px;">{category}</div></div>'
+  )
 
-  img = Image.new("RGB", (400, 260), color=bg_col)
-  draw = ImageDraw.Draw(img)
-  draw.rectangle([0, 0, 400, 56], fill=acc_col)
-  draw.text((20, 20), f"SPARKÜCHE PRO  •  {tag_label}", fill="#FFFFFF")
-  draw.ellipse([155, 80, 245, 170], fill="#FFFFFF", outline=acc_col, width=4)
-  draw.ellipse([172, 97, 228, 153], outline=acc_col, width=2)
-  draw.text((115, 195), category, fill=acc_col)
-
-  buf = io.BytesIO()
-  img.save(buf, format="PNG")
-  return buf.getvalue()
 
 def render_wochenplan_mit_bildern(plan_text: str):
-  lines = plan_text.split("\n")
-  current_block = []
-  blocks = []
-
-  for line in lines:
-    if re.search(r"Tag\s*\d+\s*:", line) and current_block:
+  current_block, blocks = [], []
+  for line in plan_text.split("\n"):
+    if re.search(r"\bTag\s*\d+\b", line, re.IGNORECASE) and current_block:
       blocks.append("\n".join(current_block))
       current_block = [line]
     else:
@@ -83,17 +79,17 @@ def render_wochenplan_mit_bildern(plan_text: str):
     clean_b = re.sub(r"\[IMG:\s*.*?\]", "", b).strip()
     if not clean_b:
       continue
-    first_line = clean_b.split("\n")[0]
-    if re.search(r"Tag\s*\d+\s*:", first_line):
-      card_img = create_dish_card_image(first_line)
+    if re.search(r"\bTag\s*\d+\b", clean_b.split("\n")[0], re.IGNORECASE):
       with st.container(border=True):
-        c_img, c_txt = st.columns((1, 2.4))
+        c_img, c_txt = st.columns((1, 2.6))
         with c_img:
-          st.image(card_img, use_container_width=True)
+          render_dish_svg_card(clean_b.split("\n")[0])
         with c_txt:
           st.markdown(clean_b)
     else:
       st.markdown(clean_b)
+
+
 def render_einkaufsliste_mit_logos(liste_text: str):
   html_out = (
       '<div style="background:#FFFFFF; padding:16px; border-radius:12px;'
@@ -125,14 +121,13 @@ def render_einkaufsliste_mit_logos(liste_text: str):
       )
   st.html(html_out + "</div>")
 
+
 @st.cache_data(ttl=86400)
 def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
   d = chr(46)
   adressen_map, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
   try:
-    zr = requests.get(
-        f"https://api{d}zippopotam{d}us/de/{postleitzahl}", timeout=4
-    )
+    zr = requests.get(f"https://api{d}zippopotam{d}us/de/{postleitzahl}", timeout=4)
     if zr.status_code == 200 and zr.json().get("places"):
       p0 = zr.json()["places"][0]
       lat, lon = float(p0["latitude"]), float(p0["longitude"])
@@ -146,8 +141,7 @@ def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
   ]
   rm = max(radius_km, 5) * 1000
   q = (
-      f'[out:json][timeout:10];(node["shop"~"supermarket|discount"](around:{rm},{lat},{lon});way["shop"~"supermarket|discount"](around:{rm},{lat},{lon}););out'
-      " center tags;"
+      f'[out:json][timeout:10];(node["shop"~"supermarket|discount"](around:{rm},{lat},{lon});way["shop"~"supermarket|discount"](around:{rm},{lat},{lon}););out center tags;'
       if lat is not None
       else f'[out:json][timeout:10];area["postal_code"="{postleitzahl}"]["boundary"="postal_code"]->.a;(node["shop"~"supermarket|discount"](area.a);way["shop"~"supermarket|discount"](area.a););out center tags;'
   )
@@ -158,8 +152,7 @@ def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
         for el in resp.json().get("elements", []):
           tags = el.get("tags", {})
           raw_name = tags.get("brand") or tags.get("name") or ""
-          strasse = tags.get("addr:street", "")
-          hausnr = tags.get("addr:housenumber", "")
+          strasse, hausnr = tags.get("addr:street", ""), tags.get("addr:housenumber", "")
           plz_tag = tags.get("addr:postcode", postleitzahl)
           if not stadt_name and tags.get("addr:city"):
             stadt_name = tags.get("addr:city", "")
@@ -169,21 +162,17 @@ def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
             key = normalize_brand(raw_name)
             if not key:
               continue
-            dist = (
-                ((float(el_lat) - lat) ** 2 + (float(el_lon) - lon) ** 2)
-                if (lat and lon and el_lat and el_lon)
-                else 0
-            )
+            dist = ((float(el_lat) - lat) ** 2 + (float(el_lon) - lon) ** 2) if (lat and lon and el_lat and el_lon) else 0
             if key not in best_dist or dist < best_dist[key]:
               best_dist[key] = dist
-              adressen_map[key] = f"{strasse} {hausnr}".strip() + (
-                  f", {plz_tag}" if plz_tag else ""
-              )
+              adressen_map[key] = f"{strasse} {hausnr}".strip() + (f", {plz_tag}" if plz_tag else "")
         if adressen_map:
           break
     except Exception:
       continue
   return adressen_map, stadt_name
+
+
 @st.cache_data(ttl=3600)
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 5):
   d = chr(46)
@@ -196,29 +185,9 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 5):
       "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2=",
   }
   api_url = f"https://api{d}marktguru{d}de/api/v1/offers/search"
-  for begriff in [
-      "Hähnchen",
-      "Hackfleisch",
-      "Kartoffeln",
-      "Pasta",
-      "Käse",
-      "Gemüse",
-      "Sahne",
-      "Tomaten",
-  ]:
+  for begriff in ["Hähnchen", "Hackfleisch", "Kartoffeln", "Pasta", "Käse", "Gemüse", "Sahne", "Tomaten"]:
     try:
-      resp = requests.get(
-          api_url,
-          params={
-              "as": "web",
-              "limit": 3,
-              "offset": 0,
-              "q": begriff,
-              "zipCode": postleitzahl,
-          },
-          headers=headers,
-          timeout=4,
-      )
+      resp = requests.get(api_url, params={"as": "web", "limit": 3, "offset": 0, "q": begriff, "zipCode": postleitzahl}, headers=headers, timeout=4)
       if resp.status_code == 200:
         for item in resp.json().get("results", []):
           laden = item.get("advertisers", [{}])[0].get("name", "Supermarkt")
@@ -228,11 +197,7 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 5):
           adr = adressen_cache.get(normalize_brand(laden)) or fb
           if preis and preis > 0:
             p_str = f"{preis:.2f}".replace(".", ",")
-            z = (
-                f"{laden} ({adr}): {prod}"
-                + (f" ({beschr[:40]})" if beschr else "")
-                + f" – {p_str} €"
-            )
+            z = f"{laden} ({adr}): {prod}" + (f" ({beschr[:40]})" if beschr else "") + f" – {p_str} €"
             if z not in gefundene:
               gefundene.append(z)
     except Exception:
@@ -247,41 +212,19 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 5):
     ]
   return gefundene[:15]
 
-def erstelle_pdf(
-    wochenplan_text: str, einkaufsliste_text: str, postleitzahl: str
-):
+
+def erstelle_pdf(wochenplan_text: str, einkaufsliste_text: str, postleitzahl: str):
   pdf = FPDF()
   pdf.set_margins(15, 15, 15)
   pdf.set_auto_page_break(auto=True, margin=15)
 
   def clean(txt):
     txt = re.sub(r"\[IMG:\s*.*?\]", "", txt)
-    for o, n in [
-        ("**", ""),
-        ("### ", ""),
-        ("## ", ""),
-        ("# ", ""),
-        ("☐", "[ ]"),
-        ("€", "EUR"),
-        ("–", "-"),
-    ]:
+    for o, n in [("**", ""), ("### ", ""), ("## ", ""), ("# ", ""), ("☐", "[ ]"), ("€", "EUR"), ("–", "-")]:
       txt = txt.replace(o, n)
-    return (
-        re.sub(r"[^\x00-\xff]", "", txt)
-        .encode("latin-1", "replace")
-        .decode("latin-1")
-        .strip()
-    )
+    return re.sub(r"[^\x00-\xff]", "", txt).encode("latin-1", "replace").decode("latin-1").strip()
 
-  for title, content, fsize, lh in [
-      (
-          f"SparKueche PRO - Wochenplan (PLZ {postleitzahl})",
-          wochenplan_text,
-          10,
-          6,
-      ),
-      ("Einkaufsliste zum Abhaken", einkaufsliste_text, 11, 7),
-  ]:
+  for title, content, fsize, lh in [(f"SparKueche PRO - Wochenplan (PLZ {postleitzahl})", wochenplan_text, 10, 6), ("Einkaufsliste zum Abhaken", einkaufsliste_text, 11, 7)]:
     pdf.add_page()
     pdf.set_font("Helvetica", "B", 15)
     pdf.cell(pdf.epw, 10, clean(title), new_x="LMARGIN", new_y="NEXT")
@@ -295,4 +238,3 @@ def erstelle_pdf(
       else:
         pdf.ln(3)
   return bytes(pdf.output())
-        
