@@ -193,41 +193,63 @@ def get_lokale_angebote(postleitzahl: str):
 
   return gefundene_angebote[:15]
 
-def erstelle_pdf(wochenplan_text: str, einkaufsliste_text: str, postleitzahl: str):
+def erstelle_pdf(
+    wochenplan_text: str, einkaufsliste_text: str, postleitzahl: str
+):
   pdf = FPDF()
+  pdf.set_margins(15, 15, 15)
   pdf.add_page()
   pdf.set_auto_page_break(auto=True, margin=15)
 
   def clean_text(txt):
-    txt = txt.replace("**", "").replace("### ", "").replace("## ", "").replace("# ", "")
-    txt = txt.replace("☐", "[ ]").replace("€", "EUR")
+    txt = (
+        txt.replace("**", "")
+        .replace("### ", "")
+        .replace("## ", "")
+        .replace("# ", "")
+    )
+    txt = txt.replace("☐", "[ ]").replace("€", "EUR").replace("–", "-")
     txt = re.sub(r"[^\x00-\xff]", "", txt)
-    return txt.encode("latin-1", "replace").decode("latin-1")
+    return txt.encode("latin-1", "replace").decode("latin-1").strip()
 
   pdf.set_font("Helvetica", "B", 16)
-  pdf.cell(0, 10, clean_text(f"SparKueche PRO - Wochenplan (PLZ {postleitzahl})"), ln=True)
+  pdf.cell(
+      pdf.epw,
+      10,
+      clean_text(f"SparKueche PRO - Wochenplan (PLZ {postleitzahl})"),
+      new_x="LMARGIN",
+      new_y="NEXT",
+  )
   pdf.ln(4)
 
   pdf.set_font("Helvetica", "", 10)
   for line in wochenplan_text.split("\n"):
     cleaned = clean_text(line)
-    if cleaned.strip():
-      pdf.multi_cell(0, 6, cleaned)
+    if cleaned and cleaned != "---":
+      pdf.set_x(15)
+      pdf.multi_cell(pdf.epw, 6, cleaned, new_x="LMARGIN", new_y="NEXT")
     else:
-      pdf.ln(2)
+      pdf.ln(3)
 
   pdf.add_page()
   pdf.set_font("Helvetica", "B", 15)
-  pdf.cell(0, 10, clean_text("Einkaufsliste zum Abhaken"), ln=True)
+  pdf.cell(
+      pdf.epw,
+      10,
+      clean_text("Einkaufsliste zum Abhaken"),
+      new_x="LMARGIN",
+      new_y="NEXT",
+  )
   pdf.ln(4)
 
   pdf.set_font("Helvetica", "", 11)
   for line in einkaufsliste_text.split("\n"):
     cleaned = clean_text(line)
-    if cleaned.strip():
-      pdf.multi_cell(0, 7, cleaned)
+    if cleaned and cleaned != "---":
+      pdf.set_x(15)
+      pdf.multi_cell(pdf.epw, 7, cleaned, new_x="LMARGIN", new_y="NEXT")
     else:
-      pdf.ln(2)
+      pdf.ln(3)
 
   return bytes(pdf.output())
 
