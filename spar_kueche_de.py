@@ -1,4 +1,6 @@
+import re
 import urllib.parse
+from fpdf import FPDF
 from google import genai
 from PIL import Image
 import requests
@@ -23,6 +25,7 @@ st.sidebar.header("⚙️ Einstellungen")
 plz = st.sidebar.text_input("Deine Postleitzahl (PLZ):", value="44359", max_chars=5)
 radius = st.sidebar.slider("Umkreis für Angebote (km):", 1, 15, 3)
 
+st.sidebar.divider()
 personen = st.sidebar.number_input(
     "Für wie viele Personen?", min_value=1, max_value=10, value=2
 )
@@ -37,9 +40,25 @@ ernaehrung = st.sidebar.selectbox(
     ],
 )
 
+st.sidebar.divider()
+st.sidebar.subheader("💰 Budget & Einkaufs-Modus")
+budget_limit = st.sidebar.slider(
+    "Maximales Wochenbudget für Einkäufe (€):",
+    min_value=10,
+    max_value=150,
+    value=35,
+    step=5,
+)
+einkaufs_modus = st.sidebar.radio(
+    "Einkaufs-Strategie:",
+    [
+        "Alle Supermärkte (maximale Ersparnis)",
+        "Nur 1 Supermarkt (maximal bequem)",
+    ],
+)
+
 @st.cache_data(ttl=86400)
 def get_filial_adressen(postleitzahl: str):
-  """Sucht echte Supermarkt-Adressen (Straße + Hausnummer) in der PLZ über OpenStreetMap."""
   adressen_map = {}
   try:
     overpass_url = "https://overpass-api.de"
@@ -173,6 +192,44 @@ def get_lokale_angebote(postleitzahl: str):
 
   return gefundene_angebote[:15]
 
+def erstelle_pdf(wochenplan_text: str, einkaufsliste_text: str, postleitzahl: str):
+  pdf = FPDF()
+  pdf.add_page()
+  pdf.set_auto_page_break(auto=True, margin=15)
+
+  def clean_text(txt):
+    txt = txt.replace("**", "").replace("### ", "").replace("## ", "").replace("# ", "")
+    txt = txt.replace("☐", "[ ]").replace("€", "EUR")
+    txt = re.sub(r"[^\x00-\xff]", "", txt)
+    return txt.encode("latin-1", "replace").decode("latin-1")
+
+  pdf.set_font("Helvetica", "B", 16)
+  pdf.cell(0, 10, clean_text(f"SparKueche PRO - Wochenplan (PLZ {postleitzahl})"), ln=True)
+  pdf.ln(4)
+
+  pdf.set_font("Helvetica", "", 10)
+  for line in wochenplan_text.split("\n"):
+    cleaned = clean_text(line)
+    if cleaned.strip():
+      pdf.multi_cell(0, 6, cleaned)
+    else:
+      pdf.ln(2)
+
+  pdf.add_page()
+  pdf.set_font("Helvetica", "B", 15)
+  pdf.cell(0, 10, clean_text("Einkaufsliste zum Abhaken"), ln=True)
+  pdf.ln(4)
+
+  pdf.set_font("Helvetica", "", 11)
+  for line in einkaufsliste_text.split("\n"):
+    cleaned = clean_text(line)
+    if cleaned.strip():
+      pdf.multi_cell(0, 7, cleaned)
+    else:
+      pdf.ln(2)
+
+  return bytes(pdf.output())
+
 with st.spinner(
     f"Suche Supermärkte, Adressen & Angebote für PLZ {plz}..."
 ):
@@ -198,6 +255,7 @@ st.sidebar.divider()
 st.sidebar.caption(f"👁️ Seitenaufrufe gesamt: **{szamlalo['db']}**")
 
 col1, col2 = st.columns(2)
+
 with col1:
   st.subheader("📸 1. Was ist noch zu Hause?")
   uploaded_files = st.file_uploader(
@@ -238,6 +296,10 @@ with col2:
       "Zutaten, die dringend weg müssen (optional):",
       value="",
       placeholder="z. B. halber Becher Schmand, 2 Tomaten",
+  )
+  st.info(
+      f"💰 **Budget-Limit:** max. {budget_limit} € • **Modus:**"
+      f" {einkaufs_modus}"
   )
 
 if "ergebnis" not in st.session_state:
@@ -280,9 +342,27 @@ if st.button(
                 - Kennzeichne im Wochenplan deutlich, wo Reste verwertet werden (z. B. [♻️ Reste-Verwertung: nutzt die restliche Sahne von Tag 2]).
                 """
 
+      modus_anweisung = ""
+      if "Nur 1 Supermarkt" in einkaufs_modus:
+        modus_anweisung = (
+            "- WICHTIGE EINKAUFS-STRATEGIE (NUR 1 SUPERMARKT): Wähle aus der"
+            " Angebotsliste EINEN einzigen Supermarkt (inkl. Filialadresse),"
+            " bei dem der Gesamteinkauf am günstigsten und sinnvollsten ist,"
+            " und plane ALLE Einkäufe ausschließlich für diese eine Filiale!"
+        )
+      else:
+        modus_anweisung = (
+            "- EINKAUFS-STRATEGIE: Nutze die besten Angebote über alle"
+            " verfügbaren Supermärkte hinweg für die maximale Gesamtersparnis."
+        )
+
       prompt = f"""
             Du bist ein erfahrener, sparsamer Familienkoch, Ernährungsberater und Einkaufsplaner in Deutschland (PLZ: {plz}).
             Deine Aufgabe: Erstelle einen abwechslungsreichen {tage}-Tage-Speiseplan (Hauptmahlzeiten) für {personen} Personen (Ernährungsweise: {ernaehrung}).
+            
+            BUDGET & EINKAUFS-STRATEGIE:
+            - MAXIMALES WOCHENBUDGET: Die gesamten Einkaufskosten für die fehlenden Zutaten DÜRFEN {budget_limit},00 € NICHT ÜBERSCHREITEN! Passe die Rezepte und Zutaten so an, dass du sicher innerhalb dieses Budgets bleibst.
+            {modus_anweisung}
             
             KÜCHENSTIL & GESCHMACK:
             - Plane beliebte, alltagstaugliche Gerichte für die deutsche Küche (z. B. Pfannengerichte, Aufläufe, Eintöpfe, Bratkartoffel-Variationen, Pasta, Geschnetzeltes), die jedem schmecken und ohne exotische Spezialzutaten auskommen.
@@ -310,7 +390,7 @@ if st.button(
                * **Zutaten & Mengen ({personen} Pers.):** [Exakte Liste mit Gramm/ml/Stück]
                * **Zubereitung:** [Kurze Anleitung in 2–3 Sätzen + Hinweis auf genutzte Angebots-/Reste-Zutaten]
             3. **♻️ Zero-Waste-Bilanz** (wie wurden angebrochene Packungen komplett aufgebraucht?)
-            4. **💰 Wochen-Gesamtkosten & Ersparnis** in Euro.
+            4. **💰 Wochen-Gesamtkosten, Budget-Check (Limit: {budget_limit} €) & Ersparnis** in Euro.
             
             Schreibe hier exakt das Trennzeichen: ---LISTE_START---
             
@@ -350,15 +430,15 @@ if st.session_state.ergebnis:
     st.markdown(st.session_state.ergebnis)
 
   with res_col2:
-    st.subheader("📱 3. Einkaufsliste aufs Handy senden")
+    st.subheader("📱 3. Einkaufsliste & PDF-Export")
     st.info(
-        "Schicke dir oder deinem Partner die fertige Einkaufsliste mit einem"
-        " Klick per WhatsApp!"
+        "Schicke dir die Liste per WhatsApp oder drucke den gesamten"
+        " Wochenplan für den Kühlschrank aus!"
     )
     st.text_area(
         "Fertige Einkaufsliste:",
         value=st.session_state.einkaufsliste,
-        height=300,
+        height=280,
     )
 
     whatsapp_text = urllib.parse.quote(
@@ -373,3 +453,13 @@ if st.session_state.ergebnis:
         use_container_width=True,
     )
 
+    pdf_daten = erstelle_pdf(
+        st.session_state.ergebnis, st.session_state.einkaufsliste, plz
+    )
+    st.download_button(
+        label="📥 Wochenplan & Liste als PDF herunterladen",
+        data=pdf_daten,
+        file_name=f"SparKueche_Wochenplan_{plz}.pdf",
+        mime="application/pdf",
+        use_container_width=True,
+    )
