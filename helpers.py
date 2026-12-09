@@ -305,7 +305,6 @@ def erstelle_pdf(
       pdf.multi_cell(pdf.epw, 6, cleaned, new_x="LMARGIN", new_y="NEXT")
     else:
       pdf.ln(3)
-
   pdf.add_page()
   pdf.set_font("Helvetica", "B", 15)
   pdf.cell(
