@@ -126,23 +126,10 @@ if st.button("🚀 Wochenplan, Mengen, Preise & Einkaufsliste erstellen", key="b
       if uploaded_files:
         for f in uploaded_files:
           img = Image.open(f)
-          img.thumbnail((1024, 1024))
+          img.thumbnail((800, 800))
           contents.append(img)
 
-      jeloltek = ["gemini-2.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash-lite"]
-      response = None
-      utolso_hiba = ""
-      for modell_nev in jeloltek:
-        try:
-          response = client.models.generate_content(model=modell_nev, contents=contents)
-          break
-        except Exception as err:
-          utolso_hiba = str(err)
-          continue
-
-      if response is None:
-        raise RuntimeError(f"Modell-Fehler: {utolso_hiba}")
-
+      response = client.models.generate_content(model="gemini-2.5-flash", contents=contents)
       volle_antwort = response.text
       if "---LISTE_START---" in volle_antwort:
         resz_elso, resz_masodik = volle_antwort.split("---LISTE_START---", 1)
