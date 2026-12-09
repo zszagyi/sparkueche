@@ -9,37 +9,29 @@ import requests
 import streamlit as st
 
 def render_wochenplan_mit_bildern(plan_text: str):
-  day_pat = re.compile(r"^\s*(?:[\*\-#•\d\.]+\s*)?\**Tag\s*(\d+)\s*[:\-–]", re.IGNORECASE)
-  summary_pat = re.compile(r"^\s*(?:[\*\-#•\d\.]+\s*)?\**(?:♻️|💰|3\.|4\.|Zero-Waste|Wochen-Gesamtkosten)", re.IGNORECASE)
-  intro_lines, day_blocks, summary_lines = [], {}, []
-  current_day, in_summary = None, False
+  clean_plan = re.sub(r"\[IMG:\s*.*?\]", "", plan_text).strip()
 
-  for line in plan_text.split("\n"):
-    clean_line = re.sub(r"\[IMG:\s*.*?\]", "", line).rstrip()
-    m_day = day_pat.match(clean_line)
-    if m_day:
-      current_day, in_summary = int(m_day.group(1)), False
-      day_blocks.setdefault(current_day, []).append(clean_line)
-    elif current_day is not None and summary_pat.match(clean_line):
-      in_summary = True
-      summary_lines.append(clean_line)
-    elif in_summary:
-      summary_lines.append(clean_line)
-    elif current_day is not None:
-      day_blocks[current_day].append(clean_line)
-    else:
-      intro_lines.append(clean_line)
+  if "---TAG_START---" in clean_plan:
+    parts = clean_plan.split("---TAG_START---")
+    intro = parts[0].strip()
+    if intro:
+      st.markdown(intro)
 
-  if "\n".join(intro_lines).strip():
-    st.markdown("\n".join(intro_lines).strip())
-  for day_num in sorted(day_blocks.keys()):
-    block_txt = "\n".join(day_blocks[day_num]).strip()
-    if block_txt:
-      with st.container(border=True):
-        st.markdown(block_txt)
-  if "\n".join(summary_lines).strip():
-    with st.container(border=True):
-      st.markdown("\n".join(summary_lines).strip())
+    for raw_part in parts[1:]:
+      if "---BILANZ_START---" in raw_part:
+        day_txt, bilanz_txt = raw_part.split("---BILANZ_START---", 1)
+        if day_txt.strip():
+          with st.container(border=True):
+            st.markdown(day_txt.strip())
+        if bilanz_txt.strip():
+          with st.container(border=True):
+            st.markdown(bilanz_txt.strip())
+      else:
+        if raw_part.strip():
+          with st.container(border=True):
+            st.markdown(raw_part.strip())
+  else:
+    st.markdown(clean_plan.replace("---BILANZ_START---", "\n\n"))
 
 def render_einkaufsliste_mit_logos(liste_text: str):
   html_out = '<div style="background:#FFFFFF; padding:16px; border-radius:12px; border:1px solid #E0E0E0; font-family:sans-serif; line-height:1.7;">'
