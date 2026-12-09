@@ -1,4 +1,5 @@
 import re
+import time
 import urllib.parse
 from fpdf import FPDF
 from google import genai
@@ -404,14 +405,19 @@ if st.button(
           image = Image.open(file)
           contents.append(image)
 
-      try:
-        response = client.models.generate_content(
-            model="gemini-3.5-flash-lite", contents=contents
-        )
-      except Exception:
-        response = client.models.generate_content(
-            model="gemini-2.5-flash-lite", contents=contents
-        )
+      for probalkozas in range(3):
+        try:
+          response = client.models.generate_content(
+              model="gemini-3.5-flash-lite", contents=contents
+          )
+          break
+        except Exception:
+          if probalkozas < 2:
+            time.sleep(2)
+          else:
+            response = client.models.generate_content(
+                model="gemini-3.6-flash", contents=contents
+            )
 
       volle_antwort = response.text
 
