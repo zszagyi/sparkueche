@@ -50,16 +50,50 @@ def baue_prompt(
         " Supermärkte hinweg für die maximale Gesamtersparnis."
     )
 
+  if "Ungarische" in ernaehrung:
+    kuechen_stil = (
+        "- Plane beliebte, authentische Gerichte der ungarischen Küche (z. B."
+        " Gulasch, Paprikahähnchen / Csirkepaprikás, Letscho / Lecsó,"
+        " Schichtkartoffeln / Rakott krumpli, Gefüllte Paprika / Töltött"
+        " paprika, Bohnensuppe / Jókai bableves, Pörkölt mit Nockerln oder"
+        " Kartoffeln). Alle Zutaten müssen in normalen deutschen"
+        " Supermärkten (Lidl, Aldi, Rewe) erhältlich sein."
+    )
+  elif "Polnische" in ernaehrung:
+    kuechen_stil = (
+        "- Plane beliebte, authentische Gerichte der polnischen Küche (z. B."
+        " Bigos / Krauttopf, Pierogi-Pfanne, Kohlrouladen / Gołąbki,"
+        " Kartoffelpuffer / Placki ziemniaczane, Barszcz, Żurek-Style Suppe"
+        " oder Schaschlik-Pfanne). Alle Zutaten müssen in normalen deutschen"
+        " Supermärkten erhältlich sein."
+    )
+  elif "Türkische" in ernaehrung:
+    kuechen_stil = (
+        "- Plane beliebte, authentische Gerichte der türkischen Küche (z. B."
+        " Köfte mit Reis/Bulgur, Karnıyarık / Gefüllte Auberginen, Menemen,"
+        " Mercimek Çorbası / Rote Linsensuppe, Hähnchen-Tavuk-Sote, Börek mit"
+        " Yufka/Blätterteig oder Kuru Fasulye / Bohneneintopf). Alle Zutaten"
+        " müssen in normalen deutschen Supermärkten erhältlich sein (bei"
+        " Fleischgerichten bevorzugt Geflügel oder Rind statt Schwein!)."
+    )
+  else:
+    kuechen_stil = (
+        "- Plane beliebte, alltagstaugliche Gerichte für die deutsche Küche"
+        " (z. B. Pfannengerichte, Aufläufe, Eintöpfe,"
+        " Bratkartoffel-Variationen, Pasta, Geschnetzeltes), die jedem"
+        " schmecken und ohne exotische Spezialzutaten auskommen."
+    )
+
   return f"""
     Du bist ein erfahrener, sparsamer Familienkoch, Ernährungsberater und Einkaufsplaner in Deutschland (PLZ: {plz}).
-    Deine Aufgabe: Erstelle einen abwechslungsreichen {tage}-Tage-Speiseplan (Hauptmahlzeiten) für {personen} Personen (Ernährungsweise: {ernaehrung}).
+    Deine Aufgabe: Erstelle einen abwechslungsreichen {tage}-Tage-Speiseplan (Hauptmahlzeiten) für {personen} Personen (Gewählte Küche / Ernährungsweise: {ernaehrung}).
     
     BUDGET & EINKAUFS-STRATEGIE:
     - MAXIMALES WOCHENBUDGET: Die gesamten Einkaufskosten für die fehlenden Zutaten DÜRFEN {budget_limit},00 € NICHT ÜBERSCHREITEN! Passe die Rezepte und Zutaten so an, dass du sicher innerhalb dieses Budgets bleibst.
     {modus_anweisung}
     
     KÜCHENSTIL & GESCHMACK:
-    - Plane beliebte, alltagstaugliche Gerichte für die deutsche Küche (z. B. Pfannengerichte, Aufläufe, Eintöpfe, Bratkartoffel-Variationen, Pasta, Geschnetzeltes), die jedem schmecken und ohne exotische Spezialzutaten auskommen.
+    {kuechen_stil}
     
     VORHANDENE ZUTATEN ZU HAUSE:
     - Textangabe: {vorrat_info}
