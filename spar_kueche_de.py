@@ -1,3 +1,12 @@
+st.markdown(
+    """
+<div class="hero-banner">
+  <h1>🛒 SparKüche PRO – Dein smarter Wochenplaner & Reste-Retter</h1>
+  <p>Plane deine Woche mit deinen Vorräten & <strong>echten Supermarkt-Angeboten in deiner Nähe</strong> – für die <strong>deutsche, ungarische, polnische, türkische, griechische, italienische, chinesische & bosnische Küche</strong>!</p>
+</div>
+""",
+    unsafe_allow_html=True,
+)
 import time
 import urllib.parse
 from google import genai
