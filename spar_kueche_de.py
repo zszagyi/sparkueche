@@ -1,3 +1,4 @@
+import time
 import urllib.parse
 from google import genai
 from helpers import (
@@ -129,7 +130,20 @@ if st.button("🚀 Wochenplan, Mengen, Preise & Einkaufsliste erstellen", key="b
           img.thumbnail((800, 800))
           contents.append(img)
 
-      response = client.models.generate_content(model="gemini-2.5-flash", contents=contents)
+      jeloltek = ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview"]
+      response = None
+      utolso_hiba = ""
+      for modell_nev in jeloltek:
+        try:
+          response = client.models.generate_content(model=modell_nev, contents=contents)
+          break
+        except Exception as err:
+          utolso_hiba = str(err)
+          time.sleep(1)
+
+      if response is None:
+        raise RuntimeError(f"Modell-Fehler: {utolso_hiba}")
+
       volle_antwort = response.text
       if "---LISTE_START---" in volle_antwort:
         resz_elso, resz_masodik = volle_antwort.split("---LISTE_START---", 1)
