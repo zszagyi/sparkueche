@@ -33,7 +33,7 @@ def get_store_badge_html(line_text: str):
     )
   return ""
 
-def render_share_box(location_key: str, app_url: str = "https://streamlit.app"):
+def render_share_box(location_key: str, app_url: str = "https://sparkueche-de.streamlit.app"):
   d = chr(46)
   share_txt = (
       "🛒 Mega Tipp zum Geldsparen! Mit SparKüche PRO plane ich meinen"
