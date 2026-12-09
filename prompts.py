@@ -46,34 +46,25 @@ KUECHEN_MAP = {
 def baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_modus, vorrat_text, aktuelle_angebote, zero_waste_aktiv, ablaufende_zutaten):
   angebote_text = "\n".join(aktuelle_angebote)
   vorrat_info = vorrat_text.strip() if vorrat_text.strip() else "Keine zusätzlichen Text-Vorräte."
-
   ziel_min = int(budget_limit * 0.75)
   napi_ar = round((budget_limit * 0.85) / max(tage, 1), 2)
 
   if budget_limit <= 35:
     rolle = "Du bist ein sparsamer Familienkoch in Deutschland."
-    budget_rule = f"MAXIMALES BUDGET: {budget_limit},00 €. Nutze günstige Grundnahrungsmittel und die Sonderangebote."
+    budget_rule = f"MAXIMALES BUDGET: {budget_limit},00 €. Nutze günstige Grundnahrungsmittel und Angebote."
   elif budget_limit <= 75:
     rolle = "Du bist ein ambitionierter Hobbykoch in Deutschland."
-    budget_rule = (
-        f"ZIEL-BUDGET: {ziel_min},00 € bis {budget_limit},00 € (ca. {napi_ar:.2f} € pro Tag!). "
-        f"Kaufe zusätzlich zu den Angeboten hochwertige frische Zutaten (Markenartikel, frisches Fleisch/Fisch, Käse, Beilagen-Salate, Obst), damit die Gesamtkosten bei ca. {ziel_min}–{budget_limit} € liegen."
-    )
+    budget_rule = f"ZIEL-BUDGET: {ziel_min},00 € bis {budget_limit},00 € (ca. {napi_ar:.2f} € pro Tag). Nutze frische, vollwertige Zutaten."
   else:
     rolle = "Du bist ein Gourmet- & Feinkost-Küchenchef in Deutschland."
-    budget_rule = (
-        f"ZWINGENDES GOURMET-BUDGET: {ziel_min},00 € bis {budget_limit},00 € (ca. {napi_ar:.2f} € pro Tag!). "
-        f"WICHTIG: Plane KEINE billigen Kartoffel- oder Nudel-Sparmenüs! Jeder Tag MUSS ein mehrgängiges Menü (Vorspeise/Salat + edles Hauptgericht + Dessert) mit teuren Delikatessen aus dem Supermarkt sein: z. B. Rinderfilet, Entrecôte (ca. 18–25 €), frisches Lachsfilet (ca. 12–16 €), Riesengarnelen, Lammkoteletts, Parmigiano Reggiano, Pinienkerne, Trüffelöl, frische Beeren. "
-        f"Ignoriere Billig-Angebote und setze realistische Supermarkt-Normalpreise an, sodass die Summe der Einkaufsliste ZWINGEND zwischen {ziel_min},00 € und {budget_limit},00 € liegt!"
-    )
+    budget_rule = f"ZWINGENDES GOURMET-BUDGET: {ziel_min},00 € bis {budget_limit},00 € (ca. {napi_ar:.2f} € pro Tag). Plane hochwertige Delikatessen (Rinderfilet, Lachs, Garnelen, Parmesan, Vorspeise/Dessert) mit realistischen Supermarktpreisen."
 
   zw = ""
   if zero_waste_aktiv and budget_limit <= 75:
     prio = f"- Verbrauche zuerst: {ablaufende_zutaten.strip()}!\n" if ablaufende_zutaten.strip() else ""
-    zw = f"RESTE-VERWERTUNG:\n{prio}- Angebrochene Packungen in einem zweiten Gericht nutzen ([♻️ Reste-Verwertung])."
+    zw = f"RESTE-VERWERTUNG:\n{prio}- Angebrochene Packungen sinnvoll in einem zweiten Gericht nutzen ([♻️ Reste-Verwertung])."
 
   modus = "- Kaufe alles in EINEM einzigen Supermarkt aus der Liste!" if "Nur 1 Supermarkt" in einkaufs_modus else "- Nutze die Supermärkte aus der Liste."
-
   stil = "- Plane beliebte Gerichte der deutschen Küche."
   for key, desc in KUECHEN_MAP.items():
     if key in ernaehrung:
@@ -85,16 +76,23 @@ def baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_
       f"BUDGET-REGEL:\n{budget_rule}\n{modus}\n\n"
       f"KÜCHENSTIL:\n{stil}\n\nVORHANDENE ZUTATEN:\n- Text: {vorrat_info}\n- Fotos: Nur sichtbare Lebensmittel aus hochgeladenen Fotos nutzen.\n\n"
       f"SUPERMÄRKTE IN DER NÄHE (PLZ {plz}):\n{angebote_text}\n\n{zw}\n\n"
-      f"FORMAT-VORGABEN:\n- Pro Tag exakte Zutaten und Mengen (g/ml/Stück) für {personen} Personen auflisten.\n"
-      f"- Realistische Supermarkt-Preise pro Tag und Portion berechnen, passend zum Ziel-Budget ({ziel_min}–{budget_limit} €)!\n"
+      f"WICHTIGE FORMAT-REGELN:\n"
+      f"- Schreibe VOR JEDEM EINZELNEN TAG exakt das Trennzeichen ---TAG_START---!\n"
+      f"- Direkt unter jedem Tag MÜSSEN sofort die dazugehörigen Zutaten (mit exakten Gramm/ml/Stück für {personen} Personen) UND die Zubereitung stehen! Schreibe Zutaten NIEMALS gesammelt ans Ende!\n"
+      f"- Schreibe nach dem letzten Tag exakt das Trennzeichen ---BILANZ_START--- für die Gesamtkosten.\n"
       f"- Übernimm Ladenname und Klammer-Adresse EXAKT aus der Liste, erfinde NIEMALS eigene Straßen!\n\n"
-      f"Trenne die Antwort exakt mit ---LISTE_START---:\n\n"
-      f"TEIL 1 (Wochenplan):\n1. **Erkannte Vorräte zu Hause**\n"
-      f"2. **{tage}-Tage-Wochenplan**:\n"
-      f"   * **Tag X: [Gericht]** | 💰 **Gesamtpreis: ca. X,XX €** (ca. X,XX € pro Person)\n"
-      f"   * **Zutaten & Mengen ({personen} Pers.):** [Liste]\n"
-      f"   * **Zubereitung:** [2–3 Sätze]\n"
-      f"3. **♻️ Bilanz & Genuss-Tipp**\n4. **💰 Wochen-Gesamtkosten (Zielbereich: {ziel_min},00 € – {budget_limit},00 €)**\n\n"
+      f"STRUKTUR TEIL 1:\n"
+      f"**Erkannte Vorräte zu Hause:** [Kurze Info]\n\n"
+      f"---TAG_START---\n"
+      f"### 🍽️ Tag 1: [Name des Gerichts] | 💰 ca. X,XX € (ca. X,XX € / Person)\n"
+      f"**🛒 Zutaten ({personen} Personen):**\n"
+      f"- [Zutat 1 mit exakter Menge]\n"
+      f"- [Zutat 2 mit exakter Menge]\n"
+      f"**👨‍🍳 Zubereitung:**\n"
+      f"[Schritt-für-Schritt Anleitung in 3–4 klaren Sätzen]\n\n"
+      f"(Wiederhole ---TAG_START--- exakt genauso für Tag 2 bis Tag {tage}!)\n\n"
+      f"---BILANZ_START---\n"
+      f"**♻️ Zero-Waste-Bilanz & Wochen-Gesamtkosten:** [Summe in € + Budget-Check]\n\n"
       f"---LISTE_START---\n\n"
-      f"TEIL 2 (Einkaufsliste fürs Handy):\nNach Supermärkten sortiert (exakt wie in der Liste), mit Checkboxen (☐), Packungsgröße und realistischen Preisen, deren Summe im Bereich {ziel_min}–{budget_limit} € liegt."
+      f"STRUKTUR TEIL 2 (Einkaufsliste fürs Handy):\nNach Supermärkten sortiert (exakt wie in der Liste), mit Checkboxen (☐), Packungsgröße und Preis."
   )
