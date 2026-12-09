@@ -34,55 +34,53 @@ def get_store_badge_html(line_text: str):
   return ""
 
 @st.cache_data(ttl=86400)
-def get_food_image(keyword: str) -> str:
+def get_food_image(keyword: str):
   d = chr(46)
-  clean_kw = re.sub(r"[^a-zA-Z\s]", "", keyword).strip() or "dinner food"
+  mdb_base = f"https://www{d}themealdb{d}com"
+  clean_kw = re.sub(r"[^a-zA-Z\s]", "", keyword).strip()
+  words = [w for w in clean_kw.split() if len(w) > 2]
+  queries = [clean_kw] + words + ["chicken", "pasta", "beef", "soup"]
+
+  for q in queries:
+    if not q:
+      continue
+    try:
+      r = requests.get(
+          f"{mdb_base}/api/json/v1/1/search.php", params={"s": q}, timeout=3
+      )
+      if r.status_code == 200 and r.json().get("meals"):
+        img_url = r.json()["meals"][0]["strMealThumb"]
+        img_resp = requests.get(img_url, timeout=4)
+        if img_resp.status_code == 200:
+          return img_resp.content
+    except Exception:
+      continue
+
   try:
-    mdb_url = f"https://www{d}themealdb{d}com/api/json/v1/1/search.php"
-    r = requests.get(mdb_url, params={"s": clean_kw}, timeout=3)
-    if r.status_code == 200 and r.json().get("meals"):
-      return r.json()["meals"][0]["strMealThumb"]
-  except Exception:
-    pass
-  try:
-    wm_url = f"https://commons{d}wikimedia{d}org/w/api.php"
-    r = requests.get(
-        wm_url,
-        params={
-            "action": "query",
-            "generator": "search",
-            "gsrsearch": f"filetype:bitmap {clean_kw} food dish",
-            "gsrnamespace": 6,
-            "gsrlimit": 1,
-            "prop": "imageinfo",
-            "iiprop": "url",
-            "iiurlwidth": 450,
-            "format": "json",
-        },
-        headers={"User-Agent": "SparKuecheDE/1.0"},
-        timeout=4,
+    fallback_resp = requests.get(
+        f"{mdb_base}/images/media/meals/ustsqw1468250014.jpg", timeout=4
     )
-    if r.status_code == 200:
-      for p in r.json().get("query", {}).get("pages", {}).values():
-        thumb = p.get("imageinfo", [{}])[0].get("thumburl")
-        if thumb:
-          return thumb
+    if fallback_resp.status_code == 200:
+      return fallback_resp.content
   except Exception:
     pass
-  return f"https://www{d}themealdb{d}com/images/media/meals/ustsqw1468250014.jpg"
+  return None
 
 def render_wochenplan_mit_bildern(plan_text: str):
-  for block in re.split(r"(?=\*\*Tag \d+:)", plan_text):
+  blocks = re.split(r"(?=(?:[\*\-#\s]*)\*\*Tag \d+:)", plan_text)
+  for block in blocks:
     b = block.strip()
     if not b:
       continue
     m = re.search(r"\[IMG:\s*(.*?)\]", b)
     if m:
       clean_b = re.sub(r"\[IMG:\s*.*?\]", "", b).strip()
+      img_bytes = get_food_image(m.group(1))
       with st.container(border=True):
         c_img, c_txt = st.columns((1, 2.5))
         with c_img:
-          st.image(get_food_image(m.group(1)), use_container_width=True)
+          if img_bytes:
+            st.image(img_bytes, use_container_width=True)
         with c_txt:
           st.markdown(clean_b)
     else:
