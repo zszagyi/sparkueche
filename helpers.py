@@ -13,7 +13,6 @@ BADGES = {
     "kaufland": ("#E10915", "#FFFFFF", "none", "KAUFLAND"),
 }
 
-
 def normalize_brand(name: str) -> str:
   low = name.lower()
   for b in ["lidl", "aldi", "rewe", "edeka", "netto", "penny", "kaufland"]:
@@ -22,7 +21,6 @@ def normalize_brand(name: str) -> str:
   if any(x in low for x in ["e-center", "e center", "marktkauf"]):
     return "edeka"
   return low.split()[0] if low.split() else ""
-
 
 def get_store_badge_html(line_text: str):
   brand = normalize_brand(line_text)
@@ -35,6 +33,66 @@ def get_store_badge_html(line_text: str):
     )
   return ""
 
+@st.cache_data(ttl=86400)
+def get_food_image(keyword: str) -> str:
+  clean_kw = re.sub(r"[^a-zA-Z\s]", "", keyword).strip() or "dinner food"
+  try:
+    mdb_url = "https://www." + "https://themealdb.com"
+    r = requests.get(mdb_url, params={"s": clean_kw}, timeout=3)
+    if r.status_code == 200 and r.json().get("meals"):
+      return r.json()["meals"][0]["strMealThumb"]
+  except Exception:
+    pass
+  try:
+    wm_url = "https://commons." + "wikimedia.org/w/api.php"
+    r = requests.get(
+        wm_url,
+        params={
+            "action": "query",
+            "generator": "search",
+            "gsrsearch": f"filetype:bitmap {clean_kw} food dish",
+            "gsrnamespace": 6,
+            "gsrlimit": 1,
+            "prop": "imageinfo",
+            "iiprop": "url",
+            "iiurlwidth": 450,
+            "format": "json",
+        },
+        headers={"User-Agent": "SparKuecheDE/1.0"},
+        timeout=4,
+    )
+    if r.status_code == 200:
+      pages = r.json().get("query", {}).get("pages", {})
+      for p in pages.values():
+        info = p.get("imageinfo", [{}])[0]
+        if info.get("thumburl"):
+          return info["thumburl"]
+  except Exception:
+    pass
+  return (
+      "https://www."
+      + "https://themealdb.com"
+  )
+
+def render_wochenplan_mit_bildern(plan_text: str):
+  blocks = re.split(r"(?=\*\*Tag \d+:)", plan_text)
+  for block in blocks:
+    b = block.strip()
+    if not b:
+      continue
+    img_match = re.search(r"\[IMG:\s*(.*?)\]", b)
+    if img_match:
+      kw = img_match.group(1)
+      clean_b = re.sub(r"\[IMG:\s*.*?\]", "", b).strip()
+      img_url = get_food_image(kw)
+      with st.container(border=True):
+        c_img, c_txt = st.columns((1, 2.5))
+        with c_img:
+          st.image(img_url, use_container_width=True)
+        with c_txt:
+          st.markdown(clean_b)
+    else:
+      st.markdown(b)
 
 def render_einkaufsliste_mit_logos(liste_text: str):
   html_out = (
@@ -68,15 +126,12 @@ def render_einkaufsliste_mit_logos(liste_text: str):
           f' margin-bottom:3px;">{item_text}</div>'
       )
   st.html(html_out + "</div>")
-
-
-@st.cache_data(ttl=86400)
+    @st.cache_data(ttl=86400)
 def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
   adressen_map, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
   try:
-    zip_resp = requests.get(
-        f"https://zippopotam.us{postleitzahl}", timeout=4
-    )
+    zip_url = "https://api." + f"zippopotam.us/de/{postleitzahl}"
+    zip_resp = requests.get(zip_url, timeout=4)
     if zip_resp.status_code == 200:
       places = zip_resp.json().get("places", [])
       if places:
@@ -136,7 +191,6 @@ def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
     except Exception:
       continue
   return adressen_map, stadt_name
-
 
 @st.cache_data(ttl=3600)
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 5):
@@ -203,7 +257,6 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 5):
     ]
   return gefundene[:15]
 
-
 def erstelle_pdf(
     wochenplan_text: str, einkaufsliste_text: str, postleitzahl: str
 ):
@@ -212,6 +265,7 @@ def erstelle_pdf(
   pdf.set_auto_page_break(auto=True, margin=15)
 
   def clean(txt):
+    txt = re.sub(r"\[IMG:\s*.*?\]", "", txt)
     for old, new in [
         ("**", ""),
         ("### ", ""),
@@ -229,7 +283,7 @@ def erstelle_pdf(
         .strip()
     )
 
-  for title, content, fsize, lheight in [
+  sections = [
       (
           f"SparKueche PRO - Wochenplan (PLZ {postleitzahl})",
           wochenplan_text,
@@ -237,7 +291,8 @@ def erstelle_pdf(
           6,
       ),
       ("Einkaufsliste zum Abhaken", einkaufsliste_text, 11, 7),
-  ]:
+  ]
+  for title, content, fsize, lheight in sections:
     pdf.add_page()
     pdf.set_font("Helvetica", "B", 15)
     pdf.cell(pdf.epw, 10, clean(title), new_x="LMARGIN", new_y="NEXT")
@@ -251,3 +306,4 @@ def erstelle_pdf(
       else:
         pdf.ln(3)
   return bytes(pdf.output())
+
