@@ -40,9 +40,9 @@ def baue_prompt(
   if "Nur 1 Supermarkt" in einkaufs_modus:
     modus_anweisung = (
         "- WICHTIGE EINKAUFS-STRATEGIE (NUR 1 SUPERMARKT): Wähle aus der"
-        " Angebotsliste EINEN einzigen Supermarkt (inkl. Filialadresse), bei"
-        " dem der Gesamteinkauf am günstigsten und sinnvollsten ist, und plane"
-        " ALLE Einkäufe ausschließlich für diese eine Filiale!"
+        " Angebotsliste EINEN einzigen Supermarkt, bei dem der Gesamteinkauf"
+        " am günstigsten und sinnvollsten ist, und plane ALLE Einkäufe"
+        " ausschließlich für diese eine Filiale!"
     )
   else:
     modus_anweisung = (
@@ -65,7 +65,7 @@ def baue_prompt(
     - Textangabe: {vorrat_info}
     - Fotos: Falls Fotos hochgeladen wurden, erkenne alle sichtbaren Lebensmittel daraus und nutze sie vorrangig. Falls weder Fotos noch Textvorräte vorhanden sind, erfinde KEINE Vorräte, sondern plane komplett mit den Supermarkt-Angeboten!
     
-    AKTUELLE SUPERMARKT-ANGEBOTE INKLUSIVE GENAUER FILIALADRESSE (PLZ {plz}, {radius} km Umkreis):
+    AKTUELLE SUPERMARKT-ANGEBOTE (PLZ {plz}, {radius} km Umkreis):
     {angebote_text}
     
     {zero_waste_anweisung}
@@ -73,7 +73,7 @@ def baue_prompt(
     WICHTIGE VORGABEN FÜR MENGEN, PREISE UND ADRESSEN:
     - Liste bei JEDEM Tag exakt auf, welche Zutaten und wie viel Gramm / Milliliter / Stück davon für {personen} Personen benötigt werden (z. B. "250g Hähnchenbrust, 150g Reis, 100g Schmand").
     - Berechne für JEDES Gericht den realistischen Gesamtpreis (in €) sowie den Preis pro Portion (in €) basierend auf den Supermarkt-Angebotspreisen und anteiligen Kosten für Vorräte!
-    - Nenne beim Einkauf IMMER den Supermarkt inklusive seiner genauen Straße und Hausnummer aus der Angebotsliste!
+    - STRENGE ADRESS-REGEL: Übernimm den Supermarktnamen und die Ortsangabe EXAKT so, wie sie oben in der Angebotsliste stehen! Erfinde NIEMALS eigene Straßennamen oder Hausnummern dazu!
     
     Teile deine Antwort exakt durch dieses Trennzeichen in 2 Bereiche: ---LISTE_START---
     
@@ -89,5 +89,5 @@ def baue_prompt(
     Schreibe hier exakt das Trennzeichen: ---LISTE_START---
     
     TEIL 2 (Kompakte Einkaufsliste fürs Handy):
-    Sortiere die Liste übersichtlich nach Supermärkten INKLUSIVE genauer Filialadresse (z. B. Lidl – Mengeder Str. 416). Nutze keine bunten Punkte vor dem Ladennamen, sondern schreibe direkt den Ladennamen und die Adresse als Überschrift! Nutze Checkboxen (☐) für die Artikel, schreibe nur das auf, was wirklich gekauft werden muss (inkl. benötigter Packungsgröße), und nenne den Angebotspreis!
+    Sortiere die Liste übersichtlich nach Supermärkten. Übernimm den Ladennamen und die Klammer-Angabe exakt aus der Angebotsliste, ohne eigene Straßen zu erfinden. Nutze Checkboxen (☐) für die Artikel, schreibe nur das auf, was wirklich gekauft werden muss (inkl. benötigter Packungsgröße), und nenne den Angebotspreis!
     """
