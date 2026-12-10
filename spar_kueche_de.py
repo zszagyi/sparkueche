@@ -122,10 +122,12 @@ with st.spinner(f"Suche Supermärkte, Adressen & Angebote für PLZ {plz}..."):
   aktuelle_angebote = get_lokale_angebote(plz, radius)
   adressen_dict, ort_name = get_filial_adressen(plz, radius)
 
-if adressen_dict:
-  with st.sidebar.expander(f"🏪 Supermarkt-Adressen in {plz} {ort_name}".strip(), expanded=True):
+with st.sidebar.expander(f"🏪 Supermarkt-Adressen in {plz} {ort_name}".strip(), expanded=True):
+  if adressen_dict:
     for kette, adr in adressen_dict.items():
       st.write(f"📍 **{kette.upper()}**: {adr}")
+  else:
+    st.caption(f"Lokale Filialen im Umkreis von {radius} km um PLZ {plz}.")
 
 with st.sidebar.expander(f"📍 Angebote & Adressen in {plz} ({len(aktuelle_angebote)} Treffer)", expanded=False):
   for angebot in aktuelle_angebote:
