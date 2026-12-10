@@ -95,7 +95,7 @@ def render_einkaufsliste_mit_logos(liste_text: str):
       )
   st.html(html_out + "</div>")
 @st.cache_data(ttl=86400)
-def get_active_supermarkets_v38(postleitzahl: str, radius_km: int = 3):
+def get_active_supermarkets_v40(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   stores_found, stadt_name = {}, ""
   try:
@@ -110,40 +110,45 @@ def get_active_supermarkets_v38(postleitzahl: str, radius_km: int = 3):
   try:
     client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
     prompt = (
-        "Liste ALLE aktuell geöffneten großen Lebensmittelsupermärkte und"
-        " Discounter (REWE, Lidl, ALDI, Kaufland, EDEKA, Marktkauf, PENNY,"
-        f" Netto, NORMA, Globus Markthalle, HIT) im Umkreis von {radius_km} km"
-        f" um die deutsche PLZ {postleitzahl} ({stadt_name}) auf. WICHTIG:"
-        " Prüfe sorgfältig auf existierende Globus Markthallen (z.B. in"
-        " Castrop-Rauxel, Bochum usw.), PENNY, NORMA und Marktkauf im"
-        " gewählten Umkreis! Keine Drogerien (kein dm/Rossmann), keine"
-        " geschlossenen Filialen! Gib ausschließlich ein JSON-Objekt zurück:"
-        ' {"Markenname": "Straße Hausnummer, PLZ Ort"}'
+        "Du bist ein präziser Standort-Finder für deutsche Supermärkte. "
+        f"Ermittle ALLE aktuell geöffneten großen Lebensmittelsupermärkte und Discounter "
+        f"(REWE, Lidl, ALDI, Kaufland, EDEKA, Marktkauf, PENNY, Netto, NORMA, Globus Markthalle, HIT) "
+        f"im Umkreis von exakt {radius_km} km rund um die deutsche PLZ {postleitzahl} ({stadt_name}). "
+        "WICHTIG: "
+        f"1. Nenne wirklich JEDE dieser Ketten, die im Radius von {radius_km} km um {postleitzahl} aktuell existiert (mit der jeweils nächstgelegenen Filiale). "
+        "2. Keine Drogerien (kein dm/Rossmann), keine geschlossenen oder ehemaligen Filialen! "
+        "3. Wenn es zu einer Kette mehrere Filialen im Radius gibt, nenne die nächstgelegene mit exakter Straße, Hausnummer, PLZ und Ort. "
+        'Antworte ausschließlich als JSON-Objekt: {"Markenname": "Straße Hausnummer, PLZ Ort"}'
     )
-    cfg = types.GenerateContentConfig(
-        temperature=0.0,
-        thinking_config=types.ThinkingConfig(thinking_budget=0),
-    )
-    resp = client.models.generate_content(
-        model="gemini-flash-latest", contents=prompt, config=cfg
-    )
-    m = re.search(r"\{.*\}", resp.text.strip(), re.DOTALL)
-    if m:
-      data = json.loads(m.group(0))
-      for k, v in data.items():
-        b_key = normalize_brand(k)
-        if b_key in SUPERMARKET_KEYS and isinstance(v, str) and v.strip():
-          stores_found[b_key] = (k.strip(), v.strip())
+    for m_name in ["gemini-3-flash-preview", "gemini-flash-latest"]:
+      try:
+        resp = client.models.generate_content(
+            model=m_name,
+            contents=prompt,
+            config=types.GenerateContentConfig(temperature=0.0),
+        )
+        txt = (resp.text or "").strip()
+        m = re.search(r"\{.*\}", txt, re.DOTALL)
+        if m:
+          data = json.loads(m.group(0))
+          for k, v in data.items():
+            b_key = normalize_brand(k)
+            if b_key in SUPERMARKET_KEYS and isinstance(v, str) and v.strip():
+              stores_found[b_key] = (k.strip(), v.strip())
+        if stores_found:
+          break
+      except Exception:
+        continue
   except Exception:
     pass
 
   return stores_found, stadt_name
 
 @st.cache_data(ttl=1800)
-def fetch_offers_v38(postleitzahl: str, radius_km: int = 3):
+def fetch_offers_v40(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  real_stores, stadt_name = get_active_supermarkets_v38(postleitzahl, radius_km)
+  real_stores, stadt_name = get_active_supermarkets_v40(postleitzahl, radius_km)
   fb = f"{postleitzahl} {stadt_name}".strip()
 
   headers = {
@@ -234,5 +239,5 @@ def fetch_offers_v38(postleitzahl: str, radius_km: int = 3):
   return gefundene[:35]
 
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
-  return fetch_offers_v38(postleitzahl, radius_km)
+  return fetch_offers_v40(postleitzahl, radius_km)
 
