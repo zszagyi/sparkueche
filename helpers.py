@@ -3,6 +3,7 @@ import re
 from helpers_extra import (
     erstelle_pdf,
     get_store_badge_html,
+    get_total_visitors,
     normalize_brand,
     render_share_box,
 )
