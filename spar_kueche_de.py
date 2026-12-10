@@ -5,6 +5,7 @@ from helpers import (
     erstelle_pdf,
     get_filial_adressen,
     get_lokale_angebote,
+    get_total_visitors,
     render_einkaufsliste_mit_logos,
     render_share_box,
     render_wochenplan_mit_bildern,
@@ -103,17 +104,15 @@ with st.sidebar.expander(f"📍 Angebote & Adressen in {plz} ({len(aktuelle_ange
   for angebot in aktuelle_angebote:
     st.write(f"• {angebot}")
 
-@st.cache_resource
-def get_szamlalo():
-  return {"db": 0}
-
-szamlalo = get_szamlalo()
 if "besucher_gezaehlt" not in st.session_state:
   st.session_state.besucher_gezaehlt = True
-  szamlalo["db"] += 1
+  is_new_visit = True
+else:
+  is_new_visit = False
 
+gesamt_besucher = get_total_visitors(is_new_visit)
 st.sidebar.divider()
-st.sidebar.caption(f"👁️ Seitenaufrufe gesamt: **{szamlalo['db']}**")
+st.sidebar.caption(f"👁️ Seitenaufrufe gesamt: **{gesamt_besucher}**")
 col1, col2 = st.columns(2)
 with col1:
   with st.container(border=True):
