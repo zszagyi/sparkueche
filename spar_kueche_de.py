@@ -16,6 +16,7 @@ from pro_gate import (
     render_app_install_guide,
     render_paywall_box,
     render_pro_sidebar_status,
+    sync_browser_storage,
 )
 from prompts import DSGVO_TEXT, IMPRESSUM_TEXT, baue_prompt
 import streamlit as st
@@ -56,7 +57,7 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-if st.session_state.is_pro:
+if st.session_state.is_pro and not st.session_state.get("is_promo"):
   st.success(f"🎉 **SparKüche PRO ist freigeschaltet!** Notiere dir deinen persönlichen Freischalt-Code für alle deine Geräte: **`{PRO_UNLOCK_CODE}`**")
 
 render_app_install_guide()
@@ -200,6 +201,7 @@ else:
 
       if not st.session_state.is_pro:
         st.session_state.free_uses += 1
+        sync_browser_storage()
 
       if "---LISTE_START---" in volle_antwort:
         resz_elso, resz_masodik = volle_antwort.split("---LISTE_START---", 1)
