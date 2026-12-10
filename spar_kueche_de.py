@@ -31,25 +31,30 @@ st.markdown("""
   .hero-banner h1 { color: #FFFFFF !important; font-size: 28px; margin: 0 0 8px 0; }
   .hero-banner p { color: #E8F5E9 !important; font-size: 15px; margin: 0; }
   @media (max-width: 768px) {
+    [data-testid="stExpandSidebarButton"],
     [data-testid="stSidebarCollapsedControl"],
     [data-testid="collapsedControl"] {
-      display: flex !important;
+      display: inline-flex !important;
       align-items: center !important;
       width: auto !important;
+      min-width: max-content !important;
       background-color: #E8F5E9 !important;
-      border: 1.5px solid #2E7D32 !important;
+      border: 2px solid #2E7D32 !important;
       border-radius: 20px !important;
-      padding: 2px 12px 2px 4px !important;
-      box-shadow: 0 2px 8px rgba(27, 94, 32, 0.2) !important;
+      padding: 4px 12px 4px 6px !important;
+      box-shadow: 0 3px 10px rgba(27, 94, 32, 0.25) !important;
+      z-index: 999999 !important;
     }
+    [data-testid="stExpandSidebarButton"]::after,
     [data-testid="stSidebarCollapsedControl"]::after,
     [data-testid="collapsedControl"]::after {
       content: "👈 Bitte hier anfangen!";
-      font-size: 13px;
-      font-weight: 700;
-      color: #1B5E20;
-      margin-left: 4px;
-      white-space: nowrap;
+      font-size: 13px !important;
+      font-weight: 800 !important;
+      color: #1B5E20 !important;
+      margin-left: 6px !important;
+      white-space: nowrap !important;
+      display: inline-block !important;
     }
   }
 </style>
