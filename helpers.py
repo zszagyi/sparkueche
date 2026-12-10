@@ -1,3 +1,4 @@
+import math
 import re
 from helpers_extra import (
     erstelle_pdf,
@@ -7,6 +8,14 @@ from helpers_extra import (
 )
 import requests
 import streamlit as st
+
+def calc_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+  r = 6371.0
+  p1, p2 = math.radians(lat1), math.radians(lat2)
+  dp = math.radians(lat2 - lat1)
+  dl = math.radians(lon2 - lon1)
+  a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+  return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 def render_wochenplan_mit_bildern(plan_text: str):
   clean_plan = re.sub(r"\[IMG:\s*.*?\]", "", plan_text).strip()
@@ -50,7 +59,7 @@ def reverse_lookup_address(lat: float, lon: float, fallback_plz: str, fallback_c
     r = requests.get(
         f"https://nominatim{d}openstreetmap{d}org/reverse",
         params={"lat": lat, "lon": lon, "format": "json", "addressdetails": 1},
-        headers={"User-Agent": "SparKuechePRO_DE/2.1"},
+        headers={"User-Agent": "SparKuechePRO_DE/2.2"},
         timeout=3,
     )
     if r.status_code == 200:
@@ -66,7 +75,7 @@ def reverse_lookup_address(lat: float, lon: float, fallback_plz: str, fallback_c
   return ""
 
 @st.cache_data(ttl=86400)
-def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
+def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   adressen_map, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
   try:
@@ -81,7 +90,7 @@ def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
   nom_search = f"https://nominatim{d}openstreetmap{d}org/search"
   if lat is None:
     try:
-      nr0 = requests.get(nom_search, params={"postalcode": postleitzahl, "country": "Germany", "format": "json", "limit": 1}, headers={"User-Agent": "SparKuechePRO_DE/2.1"}, timeout=4)
+      nr0 = requests.get(nom_search, params={"postalcode": postleitzahl, "country": "Germany", "format": "json", "limit": 1}, headers={"User-Agent": "SparKuechePRO_DE/2.2"}, timeout=4)
       if nr0.status_code == 200 and nr0.json():
         lat, lon = float(nr0.json()[0]["lat"]), float(nr0.json()[0]["lon"])
         stadt_name = nr0.json()[0].get("display_name", "").split(",")[0]
@@ -89,7 +98,7 @@ def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
       pass
 
   servers = [f"https://overpass-api{d}de/api/interpreter", f"https://overpass{d}kumi{d}systems/api/interpreter"]
-  rm = max(radius_km, 5) * 1000
+  rm = int(radius_km * 1000)
   missing_coords = {}
 
   if lat is not None:
@@ -108,7 +117,12 @@ def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
               continue
             el_lat = el.get("lat") or el.get("center", {}).get("lat")
             el_lon = el.get("lon") or el.get("center", {}).get("lon")
-            dist = ((float(el_lat) - lat) ** 2 + (float(el_lon) - lon) ** 2) if (el_lat and el_lon) else 999
+            if not (el_lat and el_lon):
+              continue
+            km = calc_km(lat, lon, float(el_lat), float(el_lon))
+            if km > radius_km:
+              continue
+
             strasse = tags.get("addr:street", "")
             hausnr = tags.get("addr:housenumber", "")
             plz_tag = tags.get("addr:postcode", postleitzahl)
@@ -116,43 +130,50 @@ def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
             if not stadt_name and ort_tag:
               stadt_name = ort_tag
 
+            km_txt = f"{km:.1f}".replace(".", ",")
             if strasse:
-              if key not in best_dist or dist < best_dist[key]:
-                best_dist[key] = dist
-                adressen_map[key] = f"{strasse} {hausnr}".strip() + f", {plz_tag} {ort_tag}".strip()
-            elif el_lat and el_lon:
-              if key not in missing_coords or dist < missing_coords[key][0]:
-                missing_coords[key] = (dist, float(el_lat), float(el_lon))
+              if key not in best_dist or km < best_dist[key]:
+                best_dist[key] = km
+                adressen_map[key] = f"{strasse} {hausnr}".strip() + f", {plz_tag} {ort_tag}".strip() + f" ({km_txt} km)"
+            else:
+              if key not in missing_coords or km < missing_coords[key][0]:
+                missing_coords[key] = (km, float(el_lat), float(el_lon))
           break
       except Exception:
         continue
 
-  for key, (_, m_lat, m_lon) in missing_coords.items():
-    if key not in adressen_map:
+  for key, (km, m_lat, m_lon) in missing_coords.items():
+    if key not in adressen_map and km <= radius_km:
       rev_adr = reverse_lookup_address(m_lat, m_lon, postleitzahl, stadt_name)
       if rev_adr:
-        adressen_map[key] = rev_adr
+        km_txt = f"{km:.1f}".replace(".", ",")
+        adressen_map[key] = f"{rev_adr} ({km_txt} km)"
 
-  for brand in ["Lidl", "Aldi", "Rewe", "Edeka", "Netto", "Penny", "Kaufland"]:
-    b_key = brand.lower()
-    if b_key not in adressen_map:
-      try:
-        nr = requests.get(nom_search, params={"q": f"{brand} {postleitzahl} {stadt_name}".strip(), "format": "json", "addressdetails": 1, "limit": 1, "countrycodes": "de"}, headers={"User-Agent": "SparKuechePRO_DE/2.1"}, timeout=3)
-        if nr.status_code == 200 and nr.json():
-          addr = nr.json()[0].get("address", {})
-          road = addr.get("road") or addr.get("pedestrian") or ""
-          hnr = addr.get("house_number", "")
-          pc = addr.get("postcode", postleitzahl)
-          city = addr.get("city") or addr.get("town") or addr.get("village") or stadt_name
-          if road:
-            adressen_map[b_key] = f"{road} {hnr}".strip() + f", {pc} {city}".strip()
-      except Exception:
-        continue
+  if lat is not None:
+    for brand in ["Lidl", "Aldi", "Rewe", "Edeka", "Netto", "Penny", "Kaufland"]:
+      b_key = brand.lower()
+      if b_key not in adressen_map:
+        try:
+          nr = requests.get(nom_search, params={"q": f"{brand} {postleitzahl} {stadt_name}".strip(), "format": "json", "addressdetails": 1, "limit": 1, "countrycodes": "de"}, headers={"User-Agent": "SparKuechePRO_DE/2.2"}, timeout=3)
+          if nr.status_code == 200 and nr.json():
+            item0 = nr.json()[0]
+            km = calc_km(lat, lon, float(item0["lat"]), float(item0["lon"]))
+            if km <= radius_km:
+              addr = item0.get("address", {})
+              road = addr.get("road") or addr.get("pedestrian") or ""
+              hnr = addr.get("house_number", "")
+              pc = addr.get("postcode", postleitzahl)
+              city = addr.get("city") or addr.get("town") or addr.get("village") or stadt_name
+              if road:
+                km_txt = f"{km:.1f}".replace(".", ",")
+                adressen_map[b_key] = f"{road} {hnr}".strip() + f", {pc} {city}".strip() + f" ({km_txt} km)"
+        except Exception:
+          continue
 
   return adressen_map, stadt_name
 
 @st.cache_data(ttl=3600)
-def get_lokale_angebote(postleitzahl: str, radius_km: int = 5):
+def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
   adressen_cache, stadt_name = get_filial_adressen(postleitzahl, radius_km)
@@ -168,10 +189,13 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 5):
           prod = item.get("product", {}).get("name", begriff)
           beschr = item.get("description", "")
           preis = item.get("price", 0.0)
-          adr = adressen_cache.get(normalize_brand(laden)) or fb
+          adr = adressen_cache.get(normalize_brand(laden))
+          if adressen_cache and not adr:
+            continue
+          adr_display = adr or fb
           if preis and preis > 0:
             p_str = f"{preis:.2f}".replace(".", ",")
-            z = f"{laden} ({adr}): {prod}" + (f" ({beschr[:40]})" if beschr else "") + f" – {p_str} €"
+            z = f"{laden} ({adr_display}): {prod}" + (f" ({beschr[:40]})" if beschr else "") + f" – {p_str} €"
             if z not in gefundene:
               gefundene.append(z)
     except Exception:
