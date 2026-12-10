@@ -22,8 +22,18 @@ def calc_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
   return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 def format_day_card(txt: str) -> str:
-  txt = re.sub(r"\s*(\**(?:👨‍🍳\s*)?Zubereitung\s*:?\**)", r"\n\n\1", txt, flags=re.IGNORECASE)
-  txt = re.sub(r"\s*(\**(?:🛒\s*)?Zutaten.*?:?\**)", r"\n\n\1", txt, flags=re.IGNORECASE)
+  txt = re.sub(
+      r"\s*(\**(?:👨‍🍳\s*)?Zubereitung\s*:?\**)",
+      r"\n\n\1",
+      txt,
+      flags=re.IGNORECASE,
+  )
+  txt = re.sub(
+      r"\s*(\**(?:🛒\s*)?Zutaten.*?:?\**)",
+      r"\n\n\1",
+      txt,
+      flags=re.IGNORECASE,
+  )
   return txt.strip()
 
 def render_wochenplan_mit_bildern(plan_text: str):
@@ -48,17 +58,34 @@ def render_wochenplan_mit_bildern(plan_text: str):
     st.markdown(format_day_card(clean_plan.replace("---BILANZ_START---", "\n\n")))
 
 def render_einkaufsliste_mit_logos(liste_text: str):
-  html_out = '<div style="background:#FFFFFF; padding:16px; border-radius:12px; border:1px solid #E0E0E0; font-family:sans-serif; line-height:1.7;">'
+  html_out = (
+      '<div style="background:#FFFFFF; padding:16px; border-radius:12px;'
+      ' border:1px solid #E0E0E0; font-family:sans-serif; line-height:1.7;">'
+  )
   for raw in liste_text.split("\n"):
     line = raw.strip()
     if not line:
       continue
-    hdr = line.replace("**", "").replace("### ", "").replace("## ", "").replace("# ", "").lstrip("-*• ")
+    hdr = (
+        line.replace("**", "")
+        .replace("### ", "")
+        .replace("## ", "")
+        .replace("# ", "")
+        .lstrip("-*• ")
+    )
     badge = get_store_badge_html(hdr)
     if badge and "☐" not in line and "[ ]" not in line and "€" not in line:
-      html_out += f'<div style="margin-top:14px; margin-bottom:6px; padding-bottom:6px; border-bottom:1px solid #EEE; display:flex; align-items:center; flex-wrap:wrap;">{badge}<strong style="font-size:15px; color:#111;">{hdr}</strong></div>'
+      html_out += (
+          '<div style="margin-top:14px; margin-bottom:6px; padding-bottom:6px;'
+          ' border-bottom:1px solid #EEE; display:flex; align-items:center;'
+          f' flex-wrap:wrap;">{badge}<strong style="font-size:15px;'
+          f' color:#111;">{hdr}</strong></div>'
+      )
     else:
-      html_out += f'<div style="padding-left:6px; font-size:14px; color:#333; margin-bottom:3px;">{line.replace("**", "")}</div>'
+      html_out += (
+          '<div style="padding-left:6px; font-size:14px; color:#333;'
+          f' margin-bottom:3px;">{line.replace("**", "")}</div>'
+      )
   st.html(html_out + "</div>")
 
 @st.cache_data(ttl=86400)
@@ -68,27 +95,30 @@ def fetch_gemini_real_stores(postleitzahl: str, stadt_name: str, radius_km: int)
     api_key = st.secrets["GEMINI_API_KEY"]
     client = genai.Client(api_key=api_key)
     prompt = (
-        f"Liste die aktuell existierenden Supermärkte und Discounter (z.B. Lidl, ALDI, REWE, EDEKA, Netto, Penny, Kaufland) "
+        f"Liste die aktuell existierenden Supermärkte und Discounter (Lidl, ALDI, REWE, EDEKA, Netto, Penny, Kaufland) "
         f"in und um die deutsche Postleitzahl {postleitzahl} {stadt_name} (Umkreis {radius_km} km) auf. "
-        f"WICHTIG: Nenne NUR wirklich existierende Filialen mit echter Straße, Hausnummer, PLZ und Ort! "
-        f"Keine geschlossenen Filialen erfinden! "
-        f'Antworte ausschließlich als JSON-Objekt im Format: {{"lidl": "Straße Nr., PLZ Ort", "rewe": "Straße Nr., PLZ Ort"}}'
+        f"Nenne NUR wirklich existierende Filialen mit echter Straße, Hausnummer, PLZ und Ort! Keine geschlossenen Filialen! "
+        f'Antworte ausschließlich als JSON-Objekt: {{"lidl": "Straße Nr., PLZ Ort", "rewe": "Straße Nr., PLZ Ort"}}'
     )
-    cfg = types.GenerateContentConfig(temperature=0.1, thinking_config=types.ThinkingConfig(thinking_budget=0))
-    resp = client.models.generate_content(model="gemini-flash-latest", contents=prompt, config=cfg)
-    raw = resp.text.strip()
-    m = re.search(r"\{.*\}", raw, re.DOTALL)
-    if m:
-      data = json.loads(m.group(0))
-      for k, v in data.items():
-        if v and isinstance(v, str) and any(ch.isdigit() for ch in v):
-          adressen_map[normalize_brand(k)] = v.strip()
+    for m_name in ["gemini-flash-latest", "gemini-3-flash-preview", "gemini-2.5-flash"]:
+      try:
+        resp = client.models.generate_content(model=m_name, contents=prompt)
+        m = re.search(r"\{.*\}", resp.text.strip(), re.DOTALL)
+        if m:
+          data = json.loads(m.group(0))
+          for k, v in data.items():
+            if v and isinstance(v, str) and any(ch.isdigit() for ch in v):
+              adressen_map[normalize_brand(k)] = v.strip()
+        if adressen_map:
+          break
+      except Exception:
+        continue
   except Exception:
     pass
   return adressen_map
 
 @st.cache_data(ttl=86400)
-def get_stores_with_addresses_v8(postleitzahl: str, radius_km: int = 3):
+def get_stores_with_addresses_v9(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   adressen_map, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
   try:
@@ -104,7 +134,12 @@ def get_stores_with_addresses_v8(postleitzahl: str, radius_km: int = 3):
     rm = int(radius_km * 1000)
     q = f'[out:json][timeout:8];nwr["shop"~"supermarket|discount"](around:{rm},{lat},{lon});out center tags;'
     try:
-      resp = requests.post(f"https://overpass-api{d}de/api/interpreter", data={"data": q}, headers={"User-Agent": "SparKuechePRO/8.0"}, timeout=7)
+      resp = requests.post(
+          f"https://overpass-api{d}de/api/interpreter",
+          data={"data": q},
+          headers={"User-Agent": "SparKuechePRO/9.0"},
+          timeout=6,
+      )
       if resp.status_code == 200:
         for el in resp.json().get("elements", []):
           tags = el.get("tags", {})
@@ -139,19 +174,28 @@ def get_stores_with_addresses_v8(postleitzahl: str, radius_km: int = 3):
   return adressen_map, stadt_name
 
 def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
-  return get_stores_with_addresses_v8(postleitzahl, radius_km)
+  return get_stores_with_addresses_v9(postleitzahl, radius_km)
 
 @st.cache_data(ttl=1800)
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  adressen_cache, stadt_name = get_stores_with_addresses_v8(postleitzahl, radius_km)
+  adressen_cache, stadt_name = get_stores_with_addresses_v9(postleitzahl, radius_km)
   fb = f"{postleitzahl} {stadt_name}".strip()
-  headers = {"User-Agent": "Mozilla/5.0", "x-clientkey": "WU/RH+PMG2xDYzrNJghhzw==", "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2="}
+  headers = {
+      "User-Agent": "Mozilla/5.0",
+      "x-clientkey": "WU/RH+PMG2xDYzrNJghhzw==",
+      "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2=",
+  }
   api_url = f"https://api{d}marktguru{d}de/api/v1/offers/search"
   for begriff in ["Hähnchen", "Hackfleisch", "Kartoffeln", "Pasta", "Käse", "Gemüse", "Sahne", "Tomaten"]:
     try:
-      resp = requests.get(api_url, params={"as": "web", "limit": 3, "offset": 0, "q": begriff, "zipCode": postleitzahl}, headers=headers, timeout=4)
+      resp = requests.get(
+          api_url,
+          params={"as": "web", "limit": 3, "offset": 0, "q": begriff, "zipCode": postleitzahl},
+          headers=headers,
+          timeout=4,
+      )
       if resp.status_code == 200:
         for item in resp.json().get("results", []):
           laden = item.get("advertisers", [{}])[0].get("name", "Supermarkt")
