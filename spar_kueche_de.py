@@ -30,6 +30,28 @@ st.markdown("""
   .hero-banner { background: linear-gradient(135deg, #1B5E20 0%, #2E7D32 60%, #4CAF50 100%); color: #FFFFFF; padding: 24px 28px; border-radius: 18px; margin-bottom: 20px; box-shadow: 0 6px 20px rgba(27, 94, 32, 0.18); }
   .hero-banner h1 { color: #FFFFFF !important; font-size: 28px; margin: 0 0 8px 0; }
   .hero-banner p { color: #E8F5E9 !important; font-size: 15px; margin: 0; }
+  @media (max-width: 768px) {
+    [data-testid="stSidebarCollapsedControl"],
+    [data-testid="collapsedControl"] {
+      display: flex !important;
+      align-items: center !important;
+      width: auto !important;
+      background-color: #E8F5E9 !important;
+      border: 1.5px solid #2E7D32 !important;
+      border-radius: 20px !important;
+      padding: 2px 12px 2px 4px !important;
+      box-shadow: 0 2px 8px rgba(27, 94, 32, 0.2) !important;
+    }
+    [data-testid="stSidebarCollapsedControl"]::after,
+    [data-testid="collapsedControl"]::after {
+      content: "👈 Bitte hier anfangen!";
+      font-size: 13px;
+      font-weight: 700;
+      color: #1B5E20;
+      margin-left: 4px;
+      white-space: nowrap;
+    }
+  }
 </style>
 """, unsafe_allow_html=True)
 
@@ -85,7 +107,6 @@ ernaehrung = st.sidebar.selectbox("Küche / Ernährungsweise:", [
     "Chinesische Küche (中华料理)", "Bosnische Küche (Bosanska kuhinja)", "Rumänische Küche (Bucătăria românească)",
     "Vegetarisch", "Schnelle Küche (max. 30 Min.)", "Laktosefrei",
 ])
-
 st.sidebar.divider()
 st.sidebar.subheader("💰 Budget & Einkaufs-Modus")
 budget_limit = st.sidebar.slider("Maximales Wochenbudget für Einkäufe (€):", min_value=10, max_value=150, value=35, step=5)
@@ -113,6 +134,7 @@ else:
 gesamt_besucher = get_total_visitors(is_new_visit)
 st.sidebar.divider()
 st.sidebar.caption(f"👁️ Seitenaufrufe gesamt: **{gesamt_besucher}**")
+
 col1, col2 = st.columns(2)
 with col1:
   with st.container(border=True):
