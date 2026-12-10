@@ -18,6 +18,21 @@ def calc_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
   a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
   return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
+def format_day_card(txt: str) -> str:
+  txt = re.sub(
+      r"\s*(\**(?:👨‍🍳\s*)?Zubereitung\s*:?\**)",
+      r"\n\n\1",
+      txt,
+      flags=re.IGNORECASE,
+  )
+  txt = re.sub(
+      r"\s*(\**(?:🛒\s*)?Zutaten.*?:?\**)",
+      r"\n\n\1",
+      txt,
+      flags=re.IGNORECASE,
+  )
+  return txt.strip()
+
 def render_wochenplan_mit_bildern(plan_text: str):
   clean_plan = re.sub(r"\[IMG:\s*.*?\]", "", plan_text).strip()
   if "---TAG_START---" in clean_plan:
@@ -29,15 +44,15 @@ def render_wochenplan_mit_bildern(plan_text: str):
         day_txt, bilanz_txt = raw_part.split("---BILANZ_START---", 1)
         if day_txt.strip():
           with st.container(border=True):
-            st.markdown(day_txt.strip())
+            st.markdown(format_day_card(day_txt))
         if bilanz_txt.strip():
           with st.container(border=True):
             st.markdown(bilanz_txt.strip())
       elif raw_part.strip():
         with st.container(border=True):
-          st.markdown(raw_part.strip())
+          st.markdown(format_day_card(raw_part))
   else:
-    st.markdown(clean_plan.replace("---BILANZ_START---", "\n\n"))
+    st.markdown(format_day_card(clean_plan.replace("---BILANZ_START---", "\n\n")))
 
 def render_einkaufsliste_mit_logos(liste_text: str):
   html_out = '<div style="background:#FFFFFF; padding:16px; border-radius:12px; border:1px solid #E0E0E0; font-family:sans-serif; line-height:1.7;">'
@@ -60,7 +75,7 @@ def reverse_lookup_address(lat: float, lon: float, fallback_plz: str, fallback_c
     r = requests.get(
         f"https://nominatim{d}openstreetmap{d}org/reverse",
         params={"lat": lat, "lon": lon, "format": "json", "addressdetails": 1},
-        headers={"User-Agent": "SparKuechePRO_DE/2.2"},
+        headers={"User-Agent": "SparKuechePRO_DE/2.3"},
         timeout=3,
     )
     if r.status_code == 200:
@@ -91,7 +106,7 @@ def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
   nom_search = f"https://nominatim{d}openstreetmap{d}org/search"
   if lat is None:
     try:
-      nr0 = requests.get(nom_search, params={"postalcode": postleitzahl, "country": "Germany", "format": "json", "limit": 1}, headers={"User-Agent": "SparKuechePRO_DE/2.2"}, timeout=4)
+      nr0 = requests.get(nom_search, params={"postalcode": postleitzahl, "country": "Germany", "format": "json", "limit": 1}, headers={"User-Agent": "SparKuechePRO_DE/2.3"}, timeout=4)
       if nr0.status_code == 200 and nr0.json():
         lat, lon = float(nr0.json()[0]["lat"]), float(nr0.json()[0]["lon"])
         stadt_name = nr0.json()[0].get("display_name", "").split(",")[0]
@@ -155,7 +170,7 @@ def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
       b_key = brand.lower()
       if b_key not in adressen_map:
         try:
-          nr = requests.get(nom_search, params={"q": f"{brand} {postleitzahl} {stadt_name}".strip(), "format": "json", "addressdetails": 1, "limit": 1, "countrycodes": "de"}, headers={"User-Agent": "SparKuechePRO_DE/2.2"}, timeout=3)
+          nr = requests.get(nom_search, params={"q": f"{brand} {postleitzahl} {stadt_name}".strip(), "format": "json", "addressdetails": 1, "limit": 1, "countrycodes": "de"}, headers={"User-Agent": "SparKuechePRO_DE/2.3"}, timeout=3)
           if nr.status_code == 200 and nr.json():
             item0 = nr.json()[0]
             km = calc_km(lat, lon, float(item0["lat"]), float(item0["lon"]))
