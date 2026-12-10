@@ -18,12 +18,14 @@ SUPERMARKET_KEYS = {
     "aldi",
     "kaufland",
     "edeka",
+    "marktkauf",
     "penny",
     "netto",
     "norma",
     "globus",
     "hit",
 }
+
 
 def format_day_card(txt: str) -> str:
   txt = re.sub(
@@ -39,6 +41,7 @@ def format_day_card(txt: str) -> str:
       flags=re.IGNORECASE,
   )
   return txt.strip()
+
 
 def render_wochenplan_mit_bildern(plan_text: str):
   clean_plan = re.sub(r"\[IMG:\s*.*?\]", "", plan_text).strip()
@@ -59,7 +62,10 @@ def render_wochenplan_mit_bildern(plan_text: str):
         with st.container(border=True):
           st.markdown(format_day_card(raw_part))
   else:
-    st.markdown(format_day_card(clean_plan.replace("---BILANZ_START---", "\n\n")))
+    st.markdown(
+        format_day_card(clean_plan.replace("---BILANZ_START---", "\n\n"))
+    )
+
 
 def render_einkaufsliste_mit_logos(liste_text: str):
   html_out = (
@@ -92,12 +98,15 @@ def render_einkaufsliste_mit_logos(liste_text: str):
       )
   st.html(html_out + "</div>")
 
+
 @st.cache_data(ttl=86400)
-def get_active_supermarkets_v36(postleitzahl: str, radius_km: int = 3):
+def get_active_supermarkets_v37(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   stores_found, stadt_name = {}, ""
   try:
-    zr = requests.get(f"https://api{d}zippopotam{d}us/de/{postleitzahl}", timeout=4)
+    zr = requests.get(
+        f"https://api{d}zippopotam{d}us/de/{postleitzahl}", timeout=4
+    )
     if zr.status_code == 200 and zr.json().get("places"):
       stadt_name = zr.json()["places"][0].get("place name", "")
   except Exception:
@@ -106,14 +115,23 @@ def get_active_supermarkets_v36(postleitzahl: str, radius_km: int = 3):
   try:
     client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
     prompt = (
-        f"Liste nur die aktuell geöffneten großen Lebensmittelsupermärkte und Discounter "
-        f"(REWE, Lidl, ALDI, Kaufland, EDEKA, PENNY, Netto, NORMA, Globus, HIT) "
-        f"in und um PLZ {postleitzahl} {stadt_name} (Umkreis {radius_km} km) auf. "
-        f"Keine Drogerien (kein dm/Rossmann), keine geschlossenen/ehemaligen Filialen! "
-        f'Gib ausschließlich ein JSON-Objekt zurück: {{"Markenname": "Straße Hausnummer, PLZ Ort"}}'
+        "Liste nur die aktuell geöffneten großen Lebensmittelsupermärkte und"
+        " Discounter (REWE, Lidl, ALDI, Kaufland, EDEKA, Marktkauf, PENNY,"
+        f" Netto, NORMA, Globus, HIT) in und um PLZ {postleitzahl}"
+        f" {stadt_name} (Umkreis {radius_km} km) auf. WICHTIG: Globus (Globus"
+        " Markthalle), NORMA und Marktkauf nur aufführen, wenn im genannten"
+        " Umkreis tatsächlich eine solche Filiale existiert! Keine Drogerien"
+        " (kein dm/Rossmann), keine geschlossenen/ehemaligen Filialen! Gib"
+        ' ausschließlich ein JSON-Objekt zurück: {"Markenname": "Straße'
+        ' Hausnummer, PLZ Ort"}'
     )
-    cfg = types.GenerateContentConfig(temperature=0.0, thinking_config=types.ThinkingConfig(thinking_budget=0))
-    resp = client.models.generate_content(model="gemini-flash-latest", contents=prompt, config=cfg)
+    cfg = types.GenerateContentConfig(
+        temperature=0.0,
+        thinking_config=types.ThinkingConfig(thinking_budget=0),
+    )
+    resp = client.models.generate_content(
+        model="gemini-flash-latest", contents=prompt, config=cfg
+    )
     m = re.search(r"\{.*\}", resp.text.strip(), re.DOTALL)
     if m:
       data = json.loads(m.group(0))
@@ -126,11 +144,12 @@ def get_active_supermarkets_v36(postleitzahl: str, radius_km: int = 3):
 
   return stores_found, stadt_name
 
+
 @st.cache_data(ttl=1800)
-def fetch_offers_v36(postleitzahl: str, radius_km: int = 3):
+def fetch_offers_v37(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  real_stores, stadt_name = get_active_supermarkets_v36(postleitzahl, radius_km)
+  real_stores, stadt_name = get_active_supermarkets_v37(postleitzahl, radius_km)
   fb = f"{postleitzahl} {stadt_name}".strip()
 
   headers = {
@@ -139,11 +158,26 @@ def fetch_offers_v36(postleitzahl: str, radius_km: int = 3):
       "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2=",
   }
   api_url = f"https://api{d}marktguru{d}de/api/v1/offers/search"
-  for begriff in ["Hähnchen", "Hackfleisch", "Kartoffeln", "Pasta", "Käse", "Gemüse", "Sahne", "Tomaten"]:
+  for begriff in [
+      "Hähnchen",
+      "Hackfleisch",
+      "Kartoffeln",
+      "Pasta",
+      "Käse",
+      "Gemüse",
+      "Sahne",
+      "Tomaten",
+  ]:
     try:
       resp = requests.get(
           api_url,
-          params={"as": "web", "limit": 5, "offset": 0, "q": begriff, "zipCode": postleitzahl},
+          params={
+              "as": "web",
+              "limit": 5,
+              "offset": 0,
+              "q": begriff,
+              "zipCode": postleitzahl,
+          },
           headers=headers,
           timeout=4,
       )
@@ -163,7 +197,11 @@ def fetch_offers_v36(postleitzahl: str, radius_km: int = 3):
           adr = real_stores[b_key][1] if b_key in real_stores else fb
           if preis and preis > 0:
             p_str = f"{preis:.2f}".replace(".", ",")
-            z = f"{laden} ({adr}): {prod}" + (f" ({beschr[:35]})" if beschr else "") + f" – {p_str} €"
+            z = (
+                f"{laden} ({adr}): {prod}"
+                + (f" ({beschr[:35]})" if beschr else "")
+                + f" – {p_str} €"
+            )
             if z not in gefundene:
               gefundene.append(z)
     except Exception:
@@ -175,6 +213,7 @@ def fetch_offers_v36(postleitzahl: str, radius_km: int = 3):
       "aldi": "Spaghetti / Pasta (500g) – 0,79 €",
       "kaufland": "Putenbrustfilet (500g) – 4,49 €",
       "edeka": "Frischer Blattspinat (300g) – 1,29 €",
+      "marktkauf": "Frisches Rindergulasch (500g) – 4,99 €",
       "penny": "Passierte Tomaten (500g) – 0,69 €",
       "netto": "Speisekartoffeln (2,5 kg) – 1,99 €",
       "norma": "Kartoffeln festkochend (2,5 kg) – 1,89 €",
@@ -186,7 +225,9 @@ def fetch_offers_v36(postleitzahl: str, radius_km: int = 3):
     vorhandene = {normalize_brand(x.split("(")[0]) for x in gefundene}
     for b_key, (lbl, adr) in real_stores.items():
       if b_key not in vorhandene:
-        gefundene.append(f"{lbl} ({adr}): {sample_offers.get(b_key, 'Aktuelle Wochenangebote')}")
+        gefundene.append(
+            f"{lbl} ({adr}): {sample_offers.get(b_key, 'Aktuelle Wochenangebote')}"
+        )
 
   if not gefundene:
     return [
@@ -196,7 +237,8 @@ def fetch_offers_v36(postleitzahl: str, radius_km: int = 3):
         f"Netto ({fb}): {sample_offers['netto']}",
     ]
 
-  return gefundene[:30]
+  return gefundene[:35]
+
 
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
-  return fetch_offers_v36(postleitzahl, radius_km)
+  return fetch_offers_v37(postleitzahl, radius_km)
