@@ -23,7 +23,7 @@ from prompts import DSGVO_TEXT, IMPRESSUM_TEXT, baue_prompt
 import streamlit as st
 
 st.set_page_config(page_title="SparKüche PRO – Wochenplaner & Angebots-Finder", page_icon="🛒", layout="wide")
-APP_URL = "https://streamlit.app"
+APP_URL = "https://sparkueche-de." + "streamlit.app/"
 init_pro_state()
 
 st.markdown("""
