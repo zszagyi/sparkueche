@@ -69,29 +69,34 @@ def render_einkaufsliste_mit_logos(liste_text: str):
   st.html(html_out + "</div>")
 
 @st.cache_data(ttl=86400)
-def reverse_lookup_address(lat: float, lon: float, fallback_plz: str, fallback_city: str) -> str:
+def photon_reverse_or_search(query: str = "", lat: float = None, lon: float = None, fallback_plz: str = "", fallback_city: str = ""):
   d = chr(46)
   try:
-    r = requests.get(
-        f"https://nominatim{d}openstreetmap{d}org/reverse",
-        params={"lat": lat, "lon": lon, "format": "json", "addressdetails": 1},
-        headers={"User-Agent": "SparKuechePRO_DE/2.3"},
-        timeout=3,
-    )
-    if r.status_code == 200:
-      addr = r.json().get("address", {})
-      road = addr.get("road") or addr.get("pedestrian") or addr.get("square") or ""
-      hnr = addr.get("house_number", "")
-      pc = addr.get("postcode", fallback_plz)
-      city = addr.get("city") or addr.get("town") or addr.get("village") or addr.get("suburb") or fallback_city
-      if road:
-        return f"{road} {hnr}".strip() + f", {pc} {city}".strip()
+    if query:
+      params = {"q": query, "limit": 1, "lang": "de"}
+      if lat is not None and lon is not None:
+        params["lat"] = lat
+        params["lon"] = lon
+      r = requests.get(f"https://photon{d}komoot{d}io/api/", params=params, timeout=4)
+    else:
+      r = requests.get(f"https://photon{d}komoot{d}io/reverse", params={"lat": lat, "lon": lon, "lang": "de"}, timeout=4)
+    if r.status_code == 200 and r.json().get("features"):
+      feat = r.json()["features"][0]
+      props = feat.get("properties", {})
+      coords = feat.get("geometry", {}).get("coordinates", [None, None])
+      road = props.get("street") or props.get("name") or ""
+      hnr = props.get("housenumber", "")
+      pc = props.get("postcode") or fallback_plz
+      city = props.get("city") or props.get("town") or props.get("village") or fallback_city
+      if road and props.get("street"):
+        adr = f"{props['street']} {hnr}".strip() + f", {pc} {city}".strip()
+        return adr, coords[1], coords[0]
   except Exception:
     pass
-  return ""
+  return "", None, None
 
 @st.cache_data(ttl=86400)
-def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
+def get_filial_adressen_v3(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   adressen_map, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
   try:
@@ -103,13 +108,13 @@ def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
   except Exception:
     pass
 
-  nom_search = f"https://nominatim{d}openstreetmap{d}org/search"
   if lat is None:
     try:
-      nr0 = requests.get(nom_search, params={"postalcode": postleitzahl, "country": "Germany", "format": "json", "limit": 1}, headers={"User-Agent": "SparKuechePRO_DE/2.3"}, timeout=4)
-      if nr0.status_code == 200 and nr0.json():
-        lat, lon = float(nr0.json()[0]["lat"]), float(nr0.json()[0]["lon"])
-        stadt_name = nr0.json()[0].get("display_name", "").split(",")[0]
+      pr = requests.get(f"https://photon{d}komoot{d}io/api/", params={"q": f"{postleitzahl} Deutschland", "limit": 1}, timeout=4)
+      if pr.status_code == 200 and pr.json().get("features"):
+        f0 = pr.json()["features"][0]
+        lon, lat = f0["geometry"]["coordinates"]
+        stadt_name = f0["properties"].get("city") or f0["properties"].get("name") or ""
     except Exception:
       pass
 
@@ -118,7 +123,7 @@ def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
   missing_coords = {}
 
   if lat is not None:
-    q = f'[out:json][timeout:12];(node["shop"~"supermarket|discount"](around:{rm},{lat},{lon});way["shop"~"supermarket|discount"](around:{rm},{lat},{lon}););out center tags;'
+    q = f'[out:json][timeout:12];nwr["shop"~"supermarket|discount"](around:{rm},{lat},{lon});out center tags;'
     for op_url in servers:
       try:
         resp = requests.post(op_url, data={"data": q}, timeout=10)
@@ -160,7 +165,7 @@ def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
 
   for key, (km, m_lat, m_lon) in missing_coords.items():
     if key not in adressen_map and km <= radius_km:
-      rev_adr = reverse_lookup_address(m_lat, m_lon, postleitzahl, stadt_name)
+      rev_adr, _, _ = photon_reverse_or_search(lat=m_lat, lon=m_lon, fallback_plz=postleitzahl, fallback_city=stadt_name)
       if rev_adr:
         km_txt = f"{km:.1f}".replace(".", ",")
         adressen_map[key] = f"{rev_adr} ({km_txt} km)"
@@ -169,30 +174,29 @@ def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
     for brand in ["Lidl", "Aldi", "Rewe", "Edeka", "Netto", "Penny", "Kaufland"]:
       b_key = brand.lower()
       if b_key not in adressen_map:
-        try:
-          nr = requests.get(nom_search, params={"q": f"{brand} {postleitzahl} {stadt_name}".strip(), "format": "json", "addressdetails": 1, "limit": 1, "countrycodes": "de"}, headers={"User-Agent": "SparKuechePRO_DE/2.3"}, timeout=3)
-          if nr.status_code == 200 and nr.json():
-            item0 = nr.json()[0]
-            km = calc_km(lat, lon, float(item0["lat"]), float(item0["lon"]))
-            if km <= radius_km:
-              addr = item0.get("address", {})
-              road = addr.get("road") or addr.get("pedestrian") or ""
-              hnr = addr.get("house_number", "")
-              pc = addr.get("postcode", postleitzahl)
-              city = addr.get("city") or addr.get("town") or addr.get("village") or stadt_name
-              if road:
-                km_txt = f"{km:.1f}".replace(".", ",")
-                adressen_map[b_key] = f"{road} {hnr}".strip() + f", {pc} {city}".strip() + f" ({km_txt} km)"
-        except Exception:
-          continue
+        adr, f_lat, f_lon = photon_reverse_or_search(
+            query=f"{brand} {postleitzahl} {stadt_name}".strip(),
+            lat=lat,
+            lon=lon,
+            fallback_plz=postleitzahl,
+            fallback_city=stadt_name,
+        )
+        if adr and f_lat and f_lon:
+          km = calc_km(lat, lon, float(f_lat), float(f_lon))
+          if km <= radius_km:
+            km_txt = f"{km:.1f}".replace(".", ",")
+            adressen_map[b_key] = f"{adr} ({km_txt} km)"
 
   return adressen_map, stadt_name
 
-@st.cache_data(ttl=3600)
+def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
+  return get_filial_adressen_v3(postleitzahl, radius_km)
+
+@st.cache_data(ttl=1800)
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  adressen_cache, stadt_name = get_filial_adressen(postleitzahl, radius_km)
+  adressen_cache, stadt_name = get_filial_adressen_v3(postleitzahl, radius_km)
   fb = f"{postleitzahl} {stadt_name}".strip()
   headers = {"User-Agent": "Mozilla/5.0", "x-clientkey": "WU/RH+PMG2xDYzrNJghhzw==", "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2="}
   api_url = f"https://api{d}marktguru{d}de/api/v1/offers/search"
