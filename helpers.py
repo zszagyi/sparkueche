@@ -76,6 +76,19 @@ def render_einkaufsliste_mit_logos(liste_text: str):
           f' margin-bottom:3px;">{line.replace("**", "")}</div>'
       )
   st.html(html_out + "</div>")
+SUPERMARKET_KEYS = {
+    "rewe",
+    "lidl",
+    "aldi",
+    "kaufland",
+    "edeka",
+    "penny",
+    "netto",
+    "norma",
+    "globus",
+    "hit",
+}
+
 @st.cache_data(ttl=86400)
 def resolve_coord_address(lat: float, lon: float, fallback_plz: str, fallback_city: str) -> str:
   d = chr(46)
@@ -83,7 +96,7 @@ def resolve_coord_address(lat: float, lon: float, fallback_plz: str, fallback_ci
     r = requests.get(
         f"https://photon{d}komoot{d}io/reverse",
         params={"lat": lat, "lon": lon, "lang": "de"},
-        headers={"User-Agent": "SparKuechePRO/33.0"},
+        headers={"User-Agent": "SparKuechePRO/35.0"},
         timeout=3,
     )
     if r.status_code == 200 and r.json().get("features"):
@@ -99,7 +112,7 @@ def resolve_coord_address(lat: float, lon: float, fallback_plz: str, fallback_ci
   return ""
 
 @st.cache_data(ttl=86400)
-def get_verified_real_stores_v33(postleitzahl: str, radius_km: int = 3):
+def get_verified_supermarkets_v35(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   stores_found, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
   try:
@@ -111,25 +124,62 @@ def get_verified_real_stores_v33(postleitzahl: str, radius_km: int = 3):
   except Exception:
     pass
 
-  if lat is not None:
+  mg_headers = {
+      "User-Agent": "Mozilla/5.0",
+      "x-clientkey": "WU/RH+PMG2xDYzrNJghhzw==",
+      "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2=",
+  }
+  try:
+    br_resp = requests.get(
+        f"https://api{d}marktguru{d}de/api/v1/branches",
+        params={"as": "web", "zipCode": postleitzahl, "limit": 80, "offset": 0},
+        headers=mg_headers,
+        timeout=5,
+    )
+    if br_resp.status_code == 200:
+      payload = br_resp.json()
+      rows = payload.get("results") if isinstance(payload, dict) else payload
+      if isinstance(rows, list):
+        for b in rows:
+          adv = b.get("advertiser") or b.get("retailer") or {}
+          raw_name = (adv.get("name") or b.get("advertiserName") or b.get("name") or "").strip()
+          key = normalize_brand(raw_name)
+          if key not in SUPERMARKET_KEYS:
+            continue
+          dist_raw = b.get("distance")
+          km = (float(dist_raw) / 1000.0) if dist_raw is not None else 0.0
+          if dist_raw is not None and km > radius_km:
+            continue
+          street = (b.get("street") or b.get("streetName") or b.get("address") or "").strip()
+          hnr = str(b.get("houseNumber") or b.get("streetNumber") or "").strip()
+          pc = str(b.get("zipCode") or b.get("postalCode") or postleitzahl).strip()
+          city = (b.get("city") or b.get("locality") or stadt_name).strip()
+          if not stadt_name and city:
+            stadt_name = city
+          if street and (key not in best_dist or km < best_dist[key]):
+            best_dist[key] = km
+            stores_found[key] = (raw_name, f"{street} {hnr}".strip() + f", {pc} {city}".strip())
+  except Exception:
+    pass
+
+  if lat is not None and not stores_found:
     rm = int(radius_km * 1000)
     q = (
         f'[out:json][timeout:10];'
-        f'(node["shop"~"supermarket|discount|department_store|chemist"](around:{rm},{lat},{lon});'
-        f'way["shop"~"supermarket|discount|department_store|chemist"](around:{rm},{lat},{lon}););'
+        f'(node["shop"~"supermarket|discount"](around:{rm},{lat},{lon});'
+        f'way["shop"~"supermarket|discount"](around:{rm},{lat},{lon}););'
         f'out center tags;'
     )
-    headers = {"User-Agent": "SparKuechePRO_ActiveOnly/33.0 (zszagyi@gmail.com)"}
+    osm_headers = {"User-Agent": "SparKuechePRO_Supermarkets/35.0 (zszagyi@gmail.com)"}
     closed_keys = ("disused:shop", "abandoned:shop", "was:shop", "demolished:shop", "end_date")
     pending_coords = {}
 
     for op_url in [
         f"https://overpass-api{d}de/api/interpreter",
         f"https://overpass{d}kumi{d}systems/api/interpreter",
-        f"https://overpass{d}private{d}coffee/api/interpreter",
     ]:
       try:
-        resp = requests.post(op_url, data={"data": q}, headers=headers, timeout=8)
+        resp = requests.post(op_url, data={"data": q}, headers=osm_headers, timeout=8)
         if resp.status_code == 200:
           elements = resp.json().get("elements", [])
           for el in elements:
@@ -138,11 +188,12 @@ def get_verified_real_stores_v33(postleitzahl: str, radius_km: int = 3):
               continue
             raw_name = (tags.get("brand") or tags.get("name") or "").strip()
             key = normalize_brand(raw_name)
+            if key not in SUPERMARKET_KEYS:
+              continue
             el_lat = el.get("lat") or el.get("center", {}).get("lat")
             el_lon = el.get("lon") or el.get("center", {}).get("lon")
-            if not (key and el_lat and el_lon):
+            if not (el_lat and el_lon):
               continue
-
             p1, p2 = math.radians(lat), math.radians(float(el_lat))
             dp = math.radians(float(el_lat) - lat)
             dl = math.radians(float(el_lon) - lon)
@@ -157,14 +208,12 @@ def get_verified_real_stores_v33(postleitzahl: str, radius_km: int = 3):
             ort = tags.get("addr:city", stadt_name).strip()
             if not stadt_name and ort:
               stadt_name = ort
-
             if strasse and hausnr:
               if key not in best_dist or km < best_dist[key]:
                 best_dist[key] = km
                 stores_found[key] = (raw_name, f"{strasse} {hausnr}, {pc} {ort}")
-            else:
-              if key not in pending_coords or km < pending_coords[key][0]:
-                pending_coords[key] = (km, raw_name, float(el_lat), float(el_lon), pc, ort, strasse)
+            elif key not in pending_coords or km < pending_coords[key][0]:
+              pending_coords[key] = (km, raw_name, float(el_lat), float(el_lon), pc, ort, strasse)
           if elements:
             break
       except Exception:
@@ -177,16 +226,14 @@ def get_verified_real_stores_v33(postleitzahl: str, radius_km: int = 3):
           stores_found[key] = (r_name, rev)
         elif part_st:
           stores_found[key] = (r_name, f"{part_st}, {pc} {ort}".strip())
-        else:
-          stores_found[key] = (r_name, f"{pc} {ort}".strip())
 
   return stores_found, stadt_name
 
 @st.cache_data(ttl=1800)
-def fetch_offers_v33(postleitzahl: str, radius_km: int = 3):
+def fetch_offers_v35(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  real_stores, stadt_name = get_verified_real_stores_v33(postleitzahl, radius_km)
+  real_stores, stadt_name = get_verified_supermarkets_v35(postleitzahl, radius_km)
   fb = f"{postleitzahl} {stadt_name}".strip()
 
   headers = {
@@ -211,22 +258,23 @@ def fetch_offers_v33(postleitzahl: str, radius_km: int = 3):
           beschr = item.get("description", "")
           preis = item.get("price", 0.0)
           b_key = normalize_brand(laden)
-
-          if real_stores and b_key not in real_stores:
+          if b_key not in SUPERMARKET_KEYS:
             continue
 
           br = item.get("nearestBranch") or item.get("branch") or item.get("store") or {}
           if isinstance(br, dict) and (br.get("street") or br.get("address")):
+            dist_m = br.get("distance")
+            if dist_m is not None and (float(dist_m) / 1000.0) > radius_km:
+              continue
             st_p = (br.get("street") or br.get("address") or "").strip()
             hn_p = str(br.get("houseNumber") or "").strip()
             pc_p = str(br.get("zipCode") or postleitzahl).strip()
             ct_p = (br.get("city") or stadt_name).strip()
-            adr = f"{st_p} {hn_p}".strip() + f", {pc_p} {ct_p}".strip()
-          elif b_key in real_stores:
-            adr = real_stores[b_key][1]
-          else:
-            adr = fb
+            real_stores[b_key] = (laden, f"{st_p} {hn_p}".strip() + f", {pc_p} {ct_p}".strip())
 
+          if real_stores and b_key not in real_stores:
+            continue
+          adr = real_stores[b_key][1] if b_key in real_stores else fb
           if preis and preis > 0:
             p_str = f"{preis:.2f}".replace(".", ",")
             z = f"{laden} ({adr}): {prod}" + (f" ({beschr[:35]})" if beschr else "") + f" – {p_str} €"
@@ -235,30 +283,26 @@ def fetch_offers_v33(postleitzahl: str, radius_km: int = 3):
     except Exception:
       continue
 
-  all_chains = [
-      ("rewe", "REWE", "Gemischtes Hackfleisch (500g) – 2,99 €"),
-      ("lidl", "Lidl", "Hähnchenbrustfilet (500g) – 3,99 €"),
-      ("aldi", "ALDI Nord", "Spaghetti / Pasta (500g) – 0,79 €"),
-      ("kaufland", "Kaufland", "Putenbrustfilet (500g) – 4,49 €"),
-      ("edeka", "EDEKA", "Frischer Blattspinat (300g) – 1,29 €"),
-      ("penny", "PENNY", "Passierte Tomaten (500g) – 0,69 €"),
-      ("netto", "Netto", "Speisekartoffeln (2,5 kg) – 1,99 €"),
-      ("norma", "NORMA", "Kartoffeln festkochend (2,5 kg) – 1,89 €"),
-      ("globus", "Globus", "Rinderhackfleisch (500g) – 3,79 €"),
-      ("hit", "HIT", "Lachsfilet (250g) – 3,99 €"),
-      ("dm", "dm", "dmBio Passata / Tomaten (680g) – 1,15 €"),
-      ("rossmann", "ROSSMANN", "enerBiO Basmati Reis (500g) – 1,49 €"),
-  ]
+  sample_offers = {
+      "rewe": "Gemischtes Hackfleisch (500g) – 2,99 €",
+      "lidl": "Hähnchenbrustfilet (500g) – 3,99 €",
+      "aldi": "Spaghetti / Pasta (500g) – 0,79 €",
+      "kaufland": "Putenbrustfilet (500g) – 4,49 €",
+      "edeka": "Frischer Blattspinat (300g) – 1,29 €",
+      "penny": "Passierte Tomaten (500g) – 0,69 €",
+      "netto": "Speisekartoffeln (2,5 kg) – 1,99 €",
+      "norma": "Kartoffeln festkochend (2,5 kg) – 1,89 €",
+      "globus": "Rinderhackfleisch (500g) – 3,79 €",
+      "hit": "Lachsfilet (250g) – 3,99 €",
+  }
 
   if not gefundene:
     if real_stores:
-      out = [f"{lbl} ({adr}): {next((p for k, _, p in all_chains if k == b_k), 'Aktuelle Wochenangebote')}" for b_k, (lbl, adr) in real_stores.items()]
-      if out:
-        return out
-    return [f"{name} ({fb}): {prod}" for _, name, prod in all_chains]
+      return [f"{lbl} ({adr}): {sample_offers.get(b_k, 'Aktuelle Wochenangebote')}" for b_k, (lbl, adr) in real_stores.items()]
+    return [f"Lokale Supermärkte in {fb} (Umkreis {radius_km} km)"]
 
-  return gefundene[:35]
+  return gefundene[:30]
 
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
-  return fetch_offers_v33(postleitzahl, radius_km)
+  return fetch_offers_v35(postleitzahl, radius_km)
 
