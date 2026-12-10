@@ -1,3 +1,4 @@
+import hashlib
 import streamlit as st
 import streamlit.components.v1 as components
 
@@ -5,74 +6,65 @@ STRIPE_PAYMENT_LINK = "https://stripe.com"
 PRO_UNLOCK_CODE = "SPAR2026"
 PROMO_CODES = {"FREUNDE2026", "VIPZSOLT"}
 
+@st.cache_resource
+def get_server_store():
+  return {"used_devices": set(), "pro_devices": {}}
+
+def get_device_id() -> str:
+  try:
+    hdrs = st.context.headers
+    ua = hdrs.get("User-Agent", "")
+    lang = hdrs.get("Accept-Language", "")
+    plat = hdrs.get("Sec-Ch-Ua-Platform", "")
+    raw = f"{ua}|{lang}|{plat}"
+    if raw != "||":
+      return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+  except Exception:
+    pass
+  return "default_guest"
+
 def sync_browser_storage():
-  if st.query_params.get("used") == "1":
-    st.session_state.free_uses = 1
-
-  is_pro_val = "1" if st.session_state.get("is_pro") else "0"
-  is_promo_val = "1" if st.session_state.get("is_promo") else "0"
-  used_val = "1" if st.session_state.get("free_uses", 0) >= 1 else "0"
-
-  components.html(
-      f"""
-      <script>
-        try {{
-          const ls = window.parent.localStorage;
-          if ("{is_pro_val}" === "1") {{
-            ls.setItem("sk_pro", "1");
-            if ("{is_promo_val}" === "1") ls.setItem("sk_promo", "1");
-          }}
-          if ("{used_val}" === "1") {{
-            ls.setItem("sk_used", "1");
-          }}
-
-          const savedPro = ls.getItem("sk_pro");
-          const savedPromo = ls.getItem("sk_promo");
-          const savedUsed = ls.getItem("sk_used");
-          const url = new URL(window.parent.location.href);
-
-          if (savedPro === "1" && "{is_pro_val}" !== "1") {{
-            url.searchParams.set("pro", savedPromo === "1" ? "VIPZSOLT" : "{PRO_UNLOCK_CODE}");
-            window.parent.location.replace(url.toString());
-          }} else if (savedUsed === "1" && "{used_val}" !== "1" && "{is_pro_val}" !== "1") {{
-            url.searchParams.set("used", "1");
-            window.parent.location.replace(url.toString());
-          }}
-        }} catch (e) {{}}
-      </script>
-      """,
-      height=0,
-  )
+  store = get_server_store()
+  dev_id = get_device_id()
+  if st.session_state.get("is_pro"):
+    store["pro_devices"][dev_id] = bool(st.session_state.get("is_promo"))
+  if st.session_state.get("free_uses", 0) >= 1:
+    store["used_devices"].add(dev_id)
 
 def init_pro_state():
-  if "is_pro" not in st.session_state:
-    st.session_state.is_pro = False
-  if "is_promo" not in st.session_state:
-    st.session_state.is_promo = False
-  if "free_uses" not in st.session_state:
-    st.session_state.free_uses = 0
+  store = get_server_store()
+  dev_id = get_device_id()
 
-  if st.query_params.get("used") == "1":
-    st.session_state.free_uses = 1
+  if "is_pro" not in st.session_state:
+    st.session_state.is_pro = dev_id in store["pro_devices"]
+  if "is_promo" not in st.session_state:
+    st.session_state.is_promo = store["pro_devices"].get(dev_id, False)
+  if "free_uses" not in st.session_state:
+    st.session_state.free_uses = 1 if dev_id in store["used_devices"] else 0
 
   url_code = st.query_params.get("pro", "").strip().upper()
   if url_code == PRO_UNLOCK_CODE:
     st.session_state.is_pro = True
+    st.session_state.is_promo = False
+    store["pro_devices"][dev_id] = False
   elif url_code in PROMO_CODES:
     st.session_state.is_pro = True
     st.session_state.is_promo = True
-
-  sync_browser_storage()
+    store["pro_devices"][dev_id] = True
 
 def check_and_unlock(raw_code: str) -> bool:
   code = raw_code.strip().upper()
+  store = get_server_store()
+  dev_id = get_device_id()
   if code == PRO_UNLOCK_CODE:
     st.session_state.is_pro = True
     st.session_state.is_promo = False
+    store["pro_devices"][dev_id] = False
     return True
   if code in PROMO_CODES:
     st.session_state.is_pro = True
     st.session_state.is_promo = True
+    store["pro_devices"][dev_id] = True
     return True
   return False
 
