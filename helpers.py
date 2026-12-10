@@ -26,7 +26,6 @@ SUPERMARKET_KEYS = {
     "hit",
 }
 
-
 def format_day_card(txt: str) -> str:
   txt = re.sub(
       r"\s*(\**(?:👨‍🍳\s*)?Zubereitung\s*:?\**)",
@@ -41,7 +40,6 @@ def format_day_card(txt: str) -> str:
       flags=re.IGNORECASE,
   )
   return txt.strip()
-
 
 def render_wochenplan_mit_bildern(plan_text: str):
   clean_plan = re.sub(r"\[IMG:\s*.*?\]", "", plan_text).strip()
@@ -65,7 +63,6 @@ def render_wochenplan_mit_bildern(plan_text: str):
     st.markdown(
         format_day_card(clean_plan.replace("---BILANZ_START---", "\n\n"))
     )
-
 
 def render_einkaufsliste_mit_logos(liste_text: str):
   html_out = (
@@ -97,10 +94,8 @@ def render_einkaufsliste_mit_logos(liste_text: str):
           f' margin-bottom:3px;">{line.replace("**", "")}</div>'
       )
   st.html(html_out + "</div>")
-
-
 @st.cache_data(ttl=86400)
-def get_active_supermarkets_v37(postleitzahl: str, radius_km: int = 3):
+def get_active_supermarkets_v38(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   stores_found, stadt_name = {}, ""
   try:
@@ -115,15 +110,15 @@ def get_active_supermarkets_v37(postleitzahl: str, radius_km: int = 3):
   try:
     client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
     prompt = (
-        "Liste nur die aktuell geöffneten großen Lebensmittelsupermärkte und"
+        "Liste ALLE aktuell geöffneten großen Lebensmittelsupermärkte und"
         " Discounter (REWE, Lidl, ALDI, Kaufland, EDEKA, Marktkauf, PENNY,"
-        f" Netto, NORMA, Globus, HIT) in und um PLZ {postleitzahl}"
-        f" {stadt_name} (Umkreis {radius_km} km) auf. WICHTIG: Globus (Globus"
-        " Markthalle), NORMA und Marktkauf nur aufführen, wenn im genannten"
-        " Umkreis tatsächlich eine solche Filiale existiert! Keine Drogerien"
-        " (kein dm/Rossmann), keine geschlossenen/ehemaligen Filialen! Gib"
-        ' ausschließlich ein JSON-Objekt zurück: {"Markenname": "Straße'
-        ' Hausnummer, PLZ Ort"}'
+        f" Netto, NORMA, Globus Markthalle, HIT) im Umkreis von {radius_km} km"
+        f" um die deutsche PLZ {postleitzahl} ({stadt_name}) auf. WICHTIG:"
+        " Prüfe sorgfältig auf existierende Globus Markthallen (z.B. in"
+        " Castrop-Rauxel, Bochum usw.), PENNY, NORMA und Marktkauf im"
+        " gewählten Umkreis! Keine Drogerien (kein dm/Rossmann), keine"
+        " geschlossenen Filialen! Gib ausschließlich ein JSON-Objekt zurück:"
+        ' {"Markenname": "Straße Hausnummer, PLZ Ort"}'
     )
     cfg = types.GenerateContentConfig(
         temperature=0.0,
@@ -144,12 +139,11 @@ def get_active_supermarkets_v37(postleitzahl: str, radius_km: int = 3):
 
   return stores_found, stadt_name
 
-
 @st.cache_data(ttl=1800)
-def fetch_offers_v37(postleitzahl: str, radius_km: int = 3):
+def fetch_offers_v38(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  real_stores, stadt_name = get_active_supermarkets_v37(postleitzahl, radius_km)
+  real_stores, stadt_name = get_active_supermarkets_v38(postleitzahl, radius_km)
   fb = f"{postleitzahl} {stadt_name}".strip()
 
   headers = {
@@ -173,7 +167,7 @@ def fetch_offers_v37(postleitzahl: str, radius_km: int = 3):
           api_url,
           params={
               "as": "web",
-              "limit": 5,
+              "limit": 6,
               "offset": 0,
               "q": begriff,
               "zipCode": postleitzahl,
@@ -239,6 +233,6 @@ def fetch_offers_v37(postleitzahl: str, radius_km: int = 3):
 
   return gefundene[:35]
 
-
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
-  return fetch_offers_v37(postleitzahl, radius_km)
+  return fetch_offers_v38(postleitzahl, radius_km)
+
