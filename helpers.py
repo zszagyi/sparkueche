@@ -76,7 +76,7 @@ def render_einkaufsliste_mit_logos(liste_text: str):
       )
   st.html(html_out + "</div>")
 @st.cache_data(ttl=86400)
-def get_all_real_stores_v24(postleitzahl: str, radius_km: int = 3):
+def get_all_real_stores_v26(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   stores_found, best_dist, stadt_name = {}, {}, ""
   try:
@@ -138,10 +138,10 @@ def get_all_real_stores_v24(postleitzahl: str, radius_km: int = 3):
   return stores_found, stadt_name
 
 @st.cache_data(ttl=1800)
-def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
+def fetch_offers_v26(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  real_stores, stadt_name = get_all_real_stores_v24(postleitzahl, radius_km)
+  real_stores, stadt_name = get_all_real_stores_v26(postleitzahl, radius_km)
   fb = f"{postleitzahl} {stadt_name}".strip()
 
   headers = {
@@ -150,11 +150,7 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
       "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2=",
   }
   api_url = f"https://api{d}marktguru{d}de/api/v1/offers/search"
-  suchbegriffe = [
-      "Hähnchen", "Hackfleisch", "Schwein", "Rind", "Fisch",
-      "Kartoffeln", "Pasta", "Reis", "Käse", "Milch",
-      "Sahne", "Gemüse", "Tomaten", "Obst",
-  ]
+  suchbegriffe = ["Hähnchen", "Hackfleisch", "Kartoffeln", "Pasta", "Käse", "Gemüse", "Sahne", "Tomaten"]
   for begriff in suchbegriffe:
     try:
       resp = requests.get(
@@ -179,8 +175,6 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
             ct_p = (br.get("city") or stadt_name).strip()
             real_stores[b_key] = (laden, f"{st_p} {hn_p}".strip() + f", {pc_p} {ct_p}".strip())
 
-          if real_stores and b_key not in real_stores:
-            continue
           adr = real_stores[b_key][1] if b_key in real_stores else fb
           if preis and preis > 0:
             p_str = f"{preis:.2f}".replace(".", ",")
@@ -189,28 +183,6 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
               gefundene.append(z)
     except Exception:
       continue
-
-  offers_by_brand = {
-      "rewe": ["Gemischtes Hackfleisch (500g) – 2,99 €", "Frische Vollmilch (1L) – 0,99 €"],
-      "lidl": ["Hähnchenbrustfilet (500g) – 3,99 €", "Rispentomaten (1 kg) – 1,49 €"],
-      "aldi": ["Spaghetti / Pasta (500g) – 0,79 €", "Gouda jung in Scheiben (400g) – 2,49 €"],
-      "netto": ["Speisekartoffeln (2,5 kg) – 1,99 €", "Schlagsahne (200g) – 0,89 €"],
-      "edeka": ["Frischer Blattspinat (300g) – 1,29 €", "Zwiebeln im Netz (2 kg) – 1,49 €"],
-      "penny": ["Passierte Tomaten (500g) – 0,69 €", "Hähnchen-Geschnetzeltes (400g) – 3,49 €"],
-      "kaufland": ["Putenbrustfilet (500g) – 4,49 €", "Basmati-Reis (1 kg) – 1,79 €"],
-      "norma": ["Kartoffeln festkochend (2,5 kg) – 1,89 €", "Butterkäse (300g) – 2,19 €"],
-      "globus": ["Rinderhackfleisch (500g) – 3,79 €", "Frische Champignons (400g) – 1,49 €"],
-      "hit": ["Lachsfilet (250g) – 3,99 €", "Penne Rigate (500g) – 0,89 €"],
-      "dm": ["dmBio Passata / Tomaten (680g) – 1,15 €", "dmBio Haferflocken (500g) – 0,85 €"],
-      "rossmann": ["enerBiO Basmati Reis (500g) – 1,49 €", "enerBiO Kokosmilch (400ml) – 1,29 €"],
-  }
-
-  if real_stores:
-    vorhandene_ketten = {normalize_brand(line.split("(")[0]) for line in gefundene}
-    for b_key, (store_label, store_adr) in real_stores.items():
-      if b_key not in vorhandene_ketten:
-        for prod_line in offers_by_brand.get(b_key, ["Frische Wochenangebote – Aktionspreis"]):
-          gefundene.append(f"{store_label} ({store_adr}): {prod_line}")
 
   if not gefundene:
     return [
@@ -222,5 +194,8 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
         f"PENNY ({fb}): Passierte Tomaten (500g) – 0,69 €",
         f"Netto ({fb}): Speisekartoffeln (2,5 kg) – 1,99 €",
     ]
-  return gefundene[:35]
+  return gefundene[:30]
+
+def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
+  return fetch_offers_v26(postleitzahl, radius_km)
 
