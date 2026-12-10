@@ -3,37 +3,58 @@ import streamlit.components.v1 as components
 
 STRIPE_PAYMENT_LINK = "https://stripe.com"
 PRO_UNLOCK_CODE = "SPAR2026"
+PROMO_CODES = {"FREUNDE2026", "VIPZSOLT"}
 
 def init_pro_state():
   if "is_pro" not in st.session_state:
     st.session_state.is_pro = False
+  if "is_promo" not in st.session_state:
+    st.session_state.is_promo = False
   if "free_uses" not in st.session_state:
     st.session_state.free_uses = 0
 
-  if st.query_params.get("pro") == PRO_UNLOCK_CODE:
+  url_code = st.query_params.get("pro", "").strip().upper()
+  if url_code == PRO_UNLOCK_CODE:
     st.session_state.is_pro = True
+  elif url_code in PROMO_CODES:
+    st.session_state.is_pro = True
+    st.session_state.is_promo = True
+
+def check_and_unlock(raw_code: str) -> bool:
+  code = raw_code.strip().upper()
+  if code == PRO_UNLOCK_CODE:
+    st.session_state.is_pro = True
+    st.session_state.is_promo = False
+    return True
+  if code in PROMO_CODES:
+    st.session_state.is_pro = True
+    st.session_state.is_promo = True
+    return True
+  return False
 
 def render_pro_sidebar_status():
   init_pro_state()
   st.sidebar.divider()
   if st.session_state.is_pro:
-    st.sidebar.success("👑 **SparKüche PRO aktiv** (Unbegrenzt)")
+    if st.session_state.is_promo:
+      st.sidebar.success("🎁 **VIP / Freunde-Zugang aktiv**")
+    else:
+      st.sidebar.success("👑 **SparKüche PRO aktiv** (Unbegrenzt)")
   else:
     rem = max(0, 1 - st.session_state.free_uses)
     st.sidebar.info(f"🎁 Kostenlose Test-Planung: **{rem} von 1** verfügbar")
-    with st.sidebar.expander("🔑 PRO-Code eingeben"):
+    with st.sidebar.expander("🔑 PRO- oder Promo-Code eingeben"):
       code_in = st.text_input(
-          "Dein Freischalt-Code:", type="password", key="sb_pro_code"
+          "Code eingeben:", type="password", key="sb_pro_code"
       )
       if st.button("Freischalten", key="sb_unlock_btn", use_container_width=True):
-        if code_in.strip().upper() == PRO_UNLOCK_CODE:
-          st.session_state.is_pro = True
+        if check_and_unlock(code_in):
           st.rerun()
         else:
           st.error("Ungültiger Code.")
 
 def render_app_install_guide():
-  with st.expander("📲 SparKüche PRO als App auf das Handy laden (iPhone & Android)", expanded=False):
+  with st.expander("📲 SparKüche PRO als App auf dem Handy laden (iPhone & Android)", expanded=False):
     components.html(
         """
         <div style="font-family:sans-serif; text-align:center; padding:6px;">
@@ -117,12 +138,11 @@ Schalte **SparKüche PRO** jetzt dauerhaft frei – **einmalig nur 5,00 € (kei
       )
       st.caption("Sichere Zahlung via Stripe (PayPal, Apple Pay, Google Pay, Klarna, Karte). Nach der Zahlung wirst du automatisch freigeschaltet!")
     with c_code:
-      st.markdown("**Bereits bezahlt?**")
-      user_code = st.text_input("PRO-Code eingeben:", placeholder="z.B. SPAR2026", key="pw_code_in")
+      st.markdown("**PRO- oder Promo-Code vorhanden?**")
+      user_code = st.text_input("Code eingeben:", placeholder="z.B. FREUNDE2026", key="pw_code_in")
       if st.button("🔓 Sofort aktivieren", key="pw_unlock_btn", use_container_width=True):
-        if user_code.strip().upper() == PRO_UNLOCK_CODE:
-          st.session_state.is_pro = True
-          st.success("PRO-Version aktiviert!")
+        if check_and_unlock(user_code):
+          st.success("Zugang erfolgreich aktiviert!")
           st.rerun()
         else:
-          st.error("Falscher Code. Bitte prüfe deine Zahlungsbestätigung.")
+          st.error("Falscher Code. Bitte prüfe deine Eingabe.")
