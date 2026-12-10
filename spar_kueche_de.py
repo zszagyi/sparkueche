@@ -23,6 +23,7 @@ from prompts import DSGVO_TEXT, IMPRESSUM_TEXT, baue_prompt
 import streamlit as st
 
 st.set_page_config(page_title="SparKüche PRO – Wochenplaner & Angebots-Finder", page_icon="🛒", layout="wide")
+APP_URL = "https://streamlit.app"
 init_pro_state()
 
 st.markdown("""
@@ -95,7 +96,7 @@ if st.sidebar.button("ℹ️ So funktioniert's (Anleitung)", key="btn_sidebar_he
   show_welcome_dialog()
 
 with st.sidebar.expander("🤝 App weiterempfehlen", expanded=False):
-  render_share_box("sidebar", app_url="https://streamlit.app")
+  render_share_box("sidebar", app_url=APP_URL)
 
 render_pro_sidebar_status()
 
@@ -255,7 +256,7 @@ if st.session_state.ergebnis:
     st.download_button(label="📥 Wochenplan & Liste als PDF herunterladen", data=pdf_daten, file_name=f"SparKueche_Wochenplan_{plz}.pdf", mime="application/pdf", use_container_width=True)
     st.divider()
     st.markdown("**🤝 Hat dir der Plan gefallen? Empfiehl uns weiter:**")
-    render_share_box("bottom", app_url="https://streamlit.app")
+    render_share_box("bottom", app_url=APP_URL)
 
 st.divider()
 st.caption("© 2026 SparKüche PRO – Alle Rechte vorbehalten.")
