@@ -1,4 +1,3 @@
-import time
 import urllib.parse
 from google import genai
 from google.genai import types
@@ -10,10 +9,18 @@ from helpers import (
     render_wochenplan_mit_bildern,
 )
 from PIL import Image
+from pro_gate import (
+    PRO_UNLOCK_CODE,
+    init_pro_state,
+    render_app_install_guide,
+    render_paywall_box,
+    render_pro_sidebar_status,
+)
 from prompts import DSGVO_TEXT, IMPRESSUM_TEXT, baue_prompt
 import streamlit as st
 
 st.set_page_config(page_title="SparKüche PRO – Wochenplaner & Angebots-Finder", page_icon="🛒", layout="wide")
+init_pro_state()
 
 st.markdown("""
 <style>
@@ -27,13 +34,13 @@ st.markdown("""
 def show_welcome_dialog():
   st.markdown("""
 ### So sparst du jede Woche bares Geld & vermeidest Lebensmittelverschwendung:
-1. **📍 Postleitzahl & Einstellungen wählen (links):** Gib deine PLZ ein, wähle Personenzahl, Tage (1–7), dein **Wochenbudget** sowie deine Lieblingsküche: 🇩🇪 *Deutsch* • 🇭🇺 *Ungarisch* • 🇵🇱 *Polnisch* • 🇹🇷 *Türkisch* • 🇬🇷 *Griechisch* • 🇮🇹 *Italienisch* • 🇨🇳 *Chinesisch* • 🇧🇦 *Bosnisch* • 🥗 *Vegetarisch*
+1. **📍 Postleitzahl & Einstellungen wählen (links):** Gib deine PLZ ein, wähle Personenzahl, Tage (1–7), dein **Wochenbudget** sowie deine Lieblingsküche: 🇩🇪 *Deutsch* • 🇭🇺 *Ungarisch* • 🇵🇱 *Polnisch* • 🇹🇷 *Türkisch* • 🇬🇷 *Griechisch* • 🇮🇹 *Italienisch* • 🇨🇳 *Chinesisch* • 🇧🇦 *Bosnisch* • 🇷🇴 *Rumänisch* • 🥗 *Vegetarisch*
 2. **📸 Vorräte & Kühlschrank-Fotos angeben:** Lade ein Foto deines offenen Kühlschranks hoch oder schreibe auf, was dringend verbraucht werden muss.
 3. **🏷️ Echte Supermarkt-Angebote kombinieren:** Unsere KI kombiniert deine Vorräte mit den **aktuellen Angeboten in deiner Nähe** – auf Wunsch sogar **nur aus einem einzigen Supermarkt**!
 4. **📲 Einkaufsliste & PDF-Export:** Du erhältst einen Wochenplan mit exakten Gramm-Angaben, Preisen pro Portion, **WhatsApp-Einkaufsliste** und **PDF zum Ausdrucken**.
 """)
-  st.info("💡 **Tipp:** Alle Daten und Fotos werden nur für deine aktuelle Planung genutzt und nicht dauerhaft gespeichert.")
-  if st.button("🚀 Verstanden – Jetzt Wochenplan erstellen!", key="btn_ok_welcome", use_container_width=True, type="primary"):
+  st.info("🎁 **1x kostenlos testen!** Danach einmalig nur **5,00 €** für unbegrenzten Zugriff (kein Abo!).")
+  if st.button("🚀 Verstanden – Jetzt kostenlos testen!", key="btn_ok_welcome", use_container_width=True, type="primary"):
     st.session_state.welcome_shown = True
     st.rerun()
 
@@ -44,17 +51,23 @@ if "welcome_shown" not in st.session_state:
 st.markdown("""
 <div class="hero-banner">
   <h1>🛒 SparKüche PRO – Dein smarter Wochenplaner & Reste-Retter</h1>
-  <p>Plane deine Woche mit deinen Vorräten & <strong>echten Supermarkt-Angeboten in deiner Nähe</strong> – für die <strong>deutsche, ungarische, polnische, türkische, griechische, italienische, chinesische & bosnische Küche</strong>!</p>
+  <p>Plane deine Woche mit deinen Vorräten & <strong>echten Supermarkt-Angeboten in deiner Nähe</strong> – für die <strong>deutsche, ungarische, polnische, türkische, griechische, italienische, chinesische, bosnische & rumänische Küche</strong>!</p>
 </div>
 """, unsafe_allow_html=True)
 
+if st.session_state.is_pro:
+  st.success(f"🎉 **SparKüche PRO ist freigeschaltet!** Notiere dir deinen persönlichen Freischalt-Code für alle deine Geräte: **`{PRO_UNLOCK_CODE}`**")
+
+render_app_install_guide()
 api_key = st.secrets["GEMINI_API_KEY"]
 
 if st.sidebar.button("ℹ️ So funktioniert's (Anleitung)", key="btn_sidebar_help", use_container_width=True):
   show_welcome_dialog()
 
 with st.sidebar.expander("🤝 App weiterempfehlen", expanded=False):
-  render_share_box("sidebar")
+  render_share_box("sidebar", app_url="https://streamlit.app")
+
+render_pro_sidebar_status()
 
 st.sidebar.header("⚙️ Einstellungen")
 plz = st.sidebar.text_input("Deine Postleitzahl (PLZ):", value="44359", max_chars=5)
@@ -66,8 +79,8 @@ tage = st.sidebar.slider("Für wie viele Tage planen?", 1, 7, 5)
 ernaehrung = st.sidebar.selectbox("Küche / Ernährungsweise:", [
     "Klassisch / Deutsche Hausmannskost", "Ungarische Küche (Magyar konyha)", "Polnische Küche (Kuchnia polska)",
     "Türkische Küche (Türk mutfağı)", "Griechische Küche (Ελληνική κουζίνα)", "Italienische Küche (Cucina italiana)",
-    "Chinesische Küche (中华料理)", "Bosnische Küche (Bosanska kuhinja)", "Vegetarisch",
-    "Schnelle Küche (max. 30 Min.)", "Laktosefrei",
+    "Chinesische Küche (中华料理)", "Bosnische Küche (Bosanska kuhinja)", "Rumänische Küche (Bucătăria românească)",
+    "Vegetarisch", "Schnelle Küche (max. 30 Min.)", "Laktosefrei",
 ])
 
 st.sidebar.divider()
@@ -135,50 +148,59 @@ def get_fast_gemini_models(key: str):
       flash_list.append(name)
   return sorted(lite_list, reverse=True) + sorted(flash_list, reverse=True)
 
-if st.button("🚀 Wochenplan, Mengen, Preise & Einkaufsliste erstellen", key="btn_run_plan", type="primary", use_container_width=True):
-  try:
-    client = genai.Client(api_key=api_key)
-    prompt = baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_modus, vorrat_text, aktuelle_angebote, zero_waste_aktiv, ablaufende_zutaten)
-    contents = [prompt]
-    if uploaded_files:
-      for f in uploaded_files:
-        img = Image.open(f)
-        img.thumbnail((640, 640))
-        contents.append(img)
+can_generate = st.session_state.is_pro or (st.session_state.free_uses < 1)
 
-    jeloltek = get_fast_gemini_models(api_key) or ["gemini-flash-latest"]
-    fast_cfg = types.GenerateContentConfig(temperature=0.7, thinking_config=types.ThinkingConfig(thinking_budget=0))
-    live_box = st.empty()
-    volle_antwort, sikerult, utolso_hiba = "", False, ""
+if not can_generate:
+  render_paywall_box()
+else:
+  btn_label = "🚀 Wochenplan, Mengen, Preise & Einkaufsliste erstellen" if st.session_state.is_pro else "🎁 Kostenlosen Test-Wochenplan jetzt erstellen (1 von 1)"
+  if st.button(btn_label, key="btn_run_plan", type="primary", use_container_width=True):
+    try:
+      client = genai.Client(api_key=api_key)
+      prompt = baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_modus, vorrat_text, aktuelle_angebote, zero_waste_aktiv, ablaufende_zutaten)
+      contents = [prompt]
+      if uploaded_files:
+        for f in uploaded_files:
+          img = Image.open(f)
+          img.thumbnail((640, 640))
+          contents.append(img)
 
-    for modell_nev in jeloltek[:3]:
-      for cfg in [fast_cfg, None]:
-        try:
-          volle_antwort = ""
-          for chunk in client.models.generate_content_stream(model=modell_nev, contents=contents, config=cfg):
-            if chunk.text:
-              volle_antwort += chunk.text
-              preview = volle_antwort.split("---LISTE_START---")[0].replace("---TAG_START---", "\n\n---\n").replace("---BILANZ_START---", "\n\n---\n")
-              live_box.markdown(preview + " ▌")
-          if volle_antwort.strip():
-            sikerult = True
-            break
-        except Exception as err:
-          utolso_hiba = f"{modell_nev}: {err}"
-      if sikerult:
-        break
+      jeloltek = get_fast_gemini_models(api_key) or ["gemini-flash-latest"]
+      fast_cfg = types.GenerateContentConfig(temperature=0.7, thinking_config=types.ThinkingConfig(thinking_budget=0))
+      live_box = st.empty()
+      volle_antwort, sikerult, utolso_hiba = "", False, ""
 
-    live_box.empty()
-    if not sikerult:
-      raise RuntimeError(f"Fehler: {utolso_hiba}")
+      for modell_nev in jeloltek[:3]:
+        for cfg in [fast_cfg, None]:
+          try:
+            volle_antwort = ""
+            for chunk in client.models.generate_content_stream(model=modell_nev, contents=contents, config=cfg):
+              if chunk.text:
+                volle_antwort += chunk.text
+                preview = volle_antwort.split("---LISTE_START---")[0].replace("---TAG_START---", "\n\n---\n").replace("---BILANZ_START---", "\n\n---\n")
+                live_box.markdown(preview + " ▌")
+            if volle_antwort.strip():
+              sikerult = True
+              break
+          except Exception as err:
+            utolso_hiba = f"{modell_nev}: {err}"
+        if sikerult:
+          break
 
-    if "---LISTE_START---" in volle_antwort:
-      resz_elso, resz_masodik = volle_antwort.split("---LISTE_START---", 1)
-      st.session_state.ergebnis, st.session_state.einkaufsliste = resz_elso.strip(), resz_masodik.strip()
-    else:
-      st.session_state.ergebnis = st.session_state.einkaufsliste = volle_antwort
-  except Exception as e:
-    st.error(f"Es ist ein Fehler aufgetreten: {e}")
+      live_box.empty()
+      if not sikerult:
+        raise RuntimeError(f"Fehler: {utolso_hiba}")
+
+      if not st.session_state.is_pro:
+        st.session_state.free_uses += 1
+
+      if "---LISTE_START---" in volle_antwort:
+        resz_elso, resz_masodik = volle_antwort.split("---LISTE_START---", 1)
+        st.session_state.ergebnis, st.session_state.einkaufsliste = resz_elso.strip(), resz_masodik.strip()
+      else:
+        st.session_state.ergebnis = st.session_state.einkaufsliste = volle_antwort
+    except Exception as e:
+      st.error(f"Es ist ein Fehler aufgetreten: {e}")
 
 if st.session_state.ergebnis:
   st.divider()
@@ -198,7 +220,8 @@ if st.session_state.ergebnis:
     st.download_button(label="📥 Wochenplan & Liste als PDF herunterladen", data=pdf_daten, file_name=f"SparKueche_Wochenplan_{plz}.pdf", mime="application/pdf", use_container_width=True)
     st.divider()
     st.markdown("**🤝 Hat dir der Plan gefallen? Empfiehl uns weiter:**")
-    render_share_box("bottom")
+    render_share_box("bottom", app_url="https://streamlit.app")
+
 st.divider()
 st.caption("© 2026 SparKüche PRO – Alle Rechte vorbehalten.")
 col_imp, col_dsgvo = st.columns(2)
