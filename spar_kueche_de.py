@@ -3,6 +3,7 @@ from google import genai
 from google.genai import types
 from helpers import (
     erstelle_pdf,
+    get_filial_adressen,
     get_lokale_angebote,
     render_einkaufsliste_mit_logos,
     render_share_box,
@@ -90,8 +91,14 @@ einkaufs_modus = st.sidebar.radio("Einkaufs-Strategie:", ["Alle Supermärkte (ma
 
 with st.spinner(f"Suche Supermärkte, Adressen & Angebote für PLZ {plz}..."):
   aktuelle_angebote = get_lokale_angebote(plz, radius)
+  adressen_dict, ort_name = get_filial_adressen(plz, radius)
 
-with st.sidebar.expander(f"📍 Angebote & Adressen in {plz} ({len(aktuelle_angebote)} Treffer)", expanded=True):
+if adressen_dict:
+  with st.sidebar.expander(f"🏪 Supermarkt-Adressen in {plz} {ort_name}".strip(), expanded=True):
+    for kette, adr in adressen_dict.items():
+      st.write(f"📍 **{kette.upper()}**: {adr}")
+
+with st.sidebar.expander(f"📍 Angebote & Adressen in {plz} ({len(aktuelle_angebote)} Treffer)", expanded=False):
   for angebot in aktuelle_angebote:
     st.write(f"• {angebot}")
 
