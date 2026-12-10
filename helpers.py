@@ -1,5 +1,6 @@
 import math
 import re
+import time
 from helpers_extra import (
     erstelle_pdf,
     get_store_badge_html,
@@ -64,15 +65,16 @@ def reverse_lookup_address(lat: float, lon: float, fallback_plz: str, fallback_c
   try:
     r = requests.get(
         f"https://nominatim{d}openstreetmap{d}org/reverse",
-        params={"lat": lat, "lon": lon, "format": "json", "addressdetails": 1},
-        headers={"User-Agent": "SparKuechePRO_DE_Live/4.0 (zszagyi@gmail.com)"},
-        timeout=4,
+        params={"lat": lat, "lon": lon, "format": "json", "addressdetails": 1, "zoom": 18},
+        headers={"User-Agent": "SparKuechePRO_DE_Address/5.0 (zszagyi@gmail.com)"},
+        timeout=5,
     )
     if r.status_code == 200:
-      addr = r.json().get("address", {})
+      data = r.json()
+      addr = data.get("address", {})
       road = addr.get("road") or addr.get("pedestrian") or addr.get("square") or ""
-      hnr = addr.get("house_number", "")
-      pc = addr.get("postcode", fallback_plz)
+      hnr = addr.get("house_number") or ""
+      pc = addr.get("postcode") or fallback_plz
       city = addr.get("city") or addr.get("town") or addr.get("village") or addr.get("suburb") or fallback_city
       if road:
         return f"{road} {hnr}".strip() + f", {pc} {city}".strip()
@@ -81,7 +83,7 @@ def reverse_lookup_address(lat: float, lon: float, fallback_plz: str, fallback_c
   return ""
 
 @st.cache_data(ttl=86400)
-def get_live_osm_stores(postleitzahl: str, radius_km: int = 3):
+def get_live_osm_stores_v5(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   adressen_map, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
   try:
@@ -98,7 +100,7 @@ def get_live_osm_stores(postleitzahl: str, radius_km: int = 3):
       nr0 = requests.get(
           f"https://nominatim{d}openstreetmap{d}org/search",
           params={"postalcode": postleitzahl, "country": "Germany", "format": "json", "limit": 1},
-          headers={"User-Agent": "SparKuechePRO_DE_Live/4.0 (zszagyi@gmail.com)"},
+          headers={"User-Agent": "SparKuechePRO_DE_Address/5.0 (zszagyi@gmail.com)"},
           timeout=4,
       )
       if nr0.status_code == 200 and nr0.json():
@@ -112,12 +114,12 @@ def get_live_osm_stores(postleitzahl: str, radius_km: int = 3):
 
   rm = int(radius_km * 1000)
   q = (
-      f'[out:json][timeout:12];'
+      f'[out:json][timeout:15];'
       f'(node["shop"~"supermarket|discount"](around:{rm},{lat},{lon});'
       f'way["shop"~"supermarket|discount"](around:{rm},{lat},{lon}););'
       f'out center tags;'
   )
-  headers = {"User-Agent": "SparKuechePRO_DE_Live/4.0 (zszagyi@gmail.com)"}
+  headers = {"User-Agent": "SparKuechePRO_DE_Address/5.0 (zszagyi@gmail.com)"}
   servers = [
       f"https://overpass-api{d}de/api/interpreter",
       f"https://overpass{d}kumi{d}systems/api/interpreter",
@@ -127,7 +129,7 @@ def get_live_osm_stores(postleitzahl: str, radius_km: int = 3):
 
   for op_url in servers:
     try:
-      resp = requests.post(op_url, data={"data": q}, headers=headers, timeout=10)
+      resp = requests.post(op_url, data={"data": q}, headers=headers, timeout=12)
       if resp.status_code == 200:
         elements = resp.json().get("elements", [])
         for el in elements:
@@ -150,41 +152,44 @@ def get_live_osm_stores(postleitzahl: str, radius_km: int = 3):
 
           strasse = tags.get("addr:street", "").strip()
           hausnr = tags.get("addr:housenumber", "").strip()
-          plz_tag = tags.get("addr:postcode", postleitzahl).strip()
-          ort_tag = tags.get("addr:city", stadt_name).strip()
-          if not stadt_name and ort_tag:
-            stadt_name = ort_tag
+          pc = tags.get("addr:postcode", postleitzahl).strip()
+          ort = tags.get("addr:city", stadt_name).strip()
+          if not stadt_name and ort:
+            stadt_name = ort
 
           km_txt = f"{km:.1f}".replace(".", ",")
-          if strasse:
+          if strasse and hausnr:
             if key not in best_dist or km < best_dist[key]:
               best_dist[key] = km
-              adressen_map[key] = f"{strasse} {hausnr}".strip() + f", {plz_tag} {ort_tag}".strip() + f" ({km_txt} km)"
+              adressen_map[key] = f"{strasse} {hausnr}, {pc} {ort} ({km_txt} km)"
           else:
             if key not in missing_coords or km < missing_coords[key][0]:
-              missing_coords[key] = (km, float(el_lat), float(el_lon))
+              missing_coords[key] = (km, float(el_lat), float(el_lon), strasse, pc, ort)
         if elements:
           break
     except Exception:
       continue
 
-  for key, (km, m_lat, m_lon) in missing_coords.items():
+  for key, (km, m_lat, m_lon, part_street, pc, ort) in missing_coords.items():
     if key not in adressen_map:
-      rev_adr = reverse_lookup_address(m_lat, m_lon, postleitzahl, stadt_name)
+      time.sleep(0.35)
+      rev_adr = reverse_lookup_address(m_lat, m_lon, pc or postleitzahl, ort or stadt_name)
+      km_txt = f"{km:.1f}".replace(".", ",")
       if rev_adr:
-        km_txt = f"{km:.1f}".replace(".", ",")
         adressen_map[key] = f"{rev_adr} ({km_txt} km)"
+      elif part_street:
+        adressen_map[key] = f"{part_street}, {pc} {ort} ({km_txt} km)"
 
   return adressen_map, stadt_name
 
 def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
-  return get_live_osm_stores(postleitzahl, radius_km)
+  return get_live_osm_stores_v5(postleitzahl, radius_km)
 
 @st.cache_data(ttl=1800)
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  adressen_cache, stadt_name = get_live_osm_stores(postleitzahl, radius_km)
+  adressen_cache, stadt_name = get_live_osm_stores_v5(postleitzahl, radius_km)
   fb = f"{postleitzahl} {stadt_name}".strip()
   headers = {"User-Agent": "Mozilla/5.0", "x-clientkey": "WU/RH+PMG2xDYzrNJghhzw==", "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2="}
   api_url = f"https://api{d}marktguru{d}de/api/v1/offers/search"
