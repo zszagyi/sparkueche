@@ -1,3 +1,4 @@
+import math
 import re
 from helpers_extra import (
     erstelle_pdf,
@@ -8,6 +9,14 @@ from helpers_extra import (
 )
 import requests
 import streamlit as st
+
+def calc_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+  r = 6371.0
+  p1, p2 = math.radians(lat1), math.radians(lat2)
+  dp = math.radians(lat2 - lat1)
+  dl = math.radians(lon2 - lon1)
+  a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+  return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 def format_day_card(txt: str) -> str:
   txt = re.sub(
@@ -77,93 +86,140 @@ def render_einkaufsliste_mit_logos(liste_text: str):
   st.html(html_out + "</div>")
 
 @st.cache_data(ttl=86400)
-def get_marktguru_branches(postleitzahl: str, radius_km: int = 3):
+def get_real_osm_stores_v17(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
-  adressen_map, best_dist, stadt_name = {}, {}, ""
+  adressen_map, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
   try:
     zr = requests.get(f"https://api{d}zippopotam{d}us/de/{postleitzahl}", timeout=4)
     if zr.status_code == 200 and zr.json().get("places"):
-      stadt_name = zr.json()["places"][0].get("place name", "")
+      p0 = zr.json()["places"][0]
+      lat, lon = float(p0["latitude"]), float(p0["longitude"])
+      stadt_name = p0.get("place name", "")
   except Exception:
     pass
 
-  headers = {
-      "User-Agent": "Mozilla/5.0",
-      "x-clientkey": "WU/RH+PMG2xDYzrNJghhzw==",
-      "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2=",
-  }
-  try:
-    br_url = f"https://api{d}marktguru{d}de/api/v1/branches"
-    resp = requests.get(
-        br_url,
-        params={"as": "web", "zipCode": postleitzahl, "limit": 60, "offset": 0},
-        headers=headers,
-        timeout=5,
-    )
-    if resp.status_code == 200:
-      data = resp.json()
-      items = data.get("results") or data if isinstance(data, list) else []
-      for b in items:
-        adv = b.get("advertiser") or {}
-        raw_name = adv.get("name") or b.get("name") or ""
-        key = normalize_brand(raw_name)
-        if not key:
-          continue
-        dist_m = b.get("distance")
-        dist_km = (float(dist_m) / 1000.0) if dist_m is not None else 0.0
-        if dist_m is not None and dist_km > radius_km:
-          continue
+  if lat is None:
+    return adressen_map, stadt_name
 
-        street = (b.get("street") or b.get("address") or "").strip()
-        hnr = (b.get("houseNumber") or b.get("number") or "").strip()
-        pc = str(b.get("zipCode") or b.get("postalCode") or postleitzahl).strip()
-        city = (b.get("city") or stadt_name).strip()
-        if not stadt_name and city:
-          stadt_name = city
+  rm = int(radius_km * 1000)
+  q = (
+      f'[out:json][timeout:14];'
+      f'(nwr["shop"~"supermarket|discount"](around:{rm},{lat},{lon});'
+      f'nwr["addr:street"]["addr:housenumber"](around:{rm},{lat},{lon}););'
+      f'out center tags;'
+  )
+  headers = {"User-Agent": "SparKuechePRO_RealOnly/17.0 (zszagyi@gmail.com)"}
+  servers = [
+      f"https://overpass-api{d}de/api/interpreter",
+      f"https://overpass{d}kumi{d}systems/api/interpreter",
+      f"https://overpass{d}private{d}coffee/api/interpreter",
+  ]
+  for op_url in servers:
+    try:
+      resp = requests.post(op_url, data={"data": q}, headers=headers, timeout=12)
+      if resp.status_code == 200:
+        elements = resp.json().get("elements", [])
+        shops, addr_items = [], []
+        for el in elements:
+          tags = el.get("tags", {})
+          if tags.get("disused:shop") or tags.get("abandoned:shop"):
+            continue
+          el_lat = el.get("lat") or el.get("center", {}).get("lat")
+          el_lon = el.get("lon") or el.get("center", {}).get("lon")
+          if not (el_lat and el_lon):
+            continue
+          if tags.get("shop") in ("supermarket", "discount"):
+            shops.append((el, float(el_lat), float(el_lon)))
+          if tags.get("addr:street") and tags.get("addr:housenumber"):
+            addr_items.append((tags, float(el_lat), float(el_lon)))
 
-        if street:
-          full_adr = f"{street} {hnr}".strip() + f", {pc} {city}".strip()
-          if key not in best_dist or dist_km < best_dist[key]:
-            best_dist[key] = dist_km
-            adressen_map[key] = full_adr
-  except Exception:
-    pass
+        for el, s_lat, s_lon in shops:
+          tags = el.get("tags", {})
+          raw_name = tags.get("brand") or tags.get("name") or ""
+          key = normalize_brand(raw_name)
+          if not key:
+            continue
+          km = calc_km(lat, lon, s_lat, s_lon)
+          if km > radius_km:
+            continue
+
+          strasse = tags.get("addr:street", "").strip()
+          hausnr = tags.get("addr:housenumber", "").strip()
+          pc = tags.get("addr:postcode", postleitzahl).strip()
+          ort = tags.get("addr:city", stadt_name).strip()
+
+          if not (strasse and hausnr):
+            best_a = None
+            for a_tags, a_lat, a_lon in addr_items:
+              d_m = calc_km(s_lat, s_lon, a_lat, a_lon) * 1000.0
+              if d_m <= 80.0 and (best_a is None or d_m < best_a[0]):
+                best_a = (d_m, a_tags)
+            if best_a:
+              strasse = best_a[1].get("addr:street", strasse).strip()
+              hausnr = best_a[1].get("addr:housenumber", hausnr).strip()
+              pc = best_a[1].get("addr:postcode", pc).strip()
+              ort = best_a[1].get("addr:city", ort).strip()
+
+          if not stadt_name and ort:
+            stadt_name = ort
+
+          if strasse:
+            full_adr = f"{strasse} {hausnr}".strip() + f", {pc} {ort}".strip()
+            if key not in best_dist or km < best_dist[key]:
+              best_dist[key] = km
+              adressen_map[key] = full_adr
+          elif key not in adressen_map:
+            adressen_map[key] = f"{pc} {ort}".strip()
+        if shops:
+          break
+    except Exception:
+      continue
 
   return adressen_map, stadt_name
-
-def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
-  return get_marktguru_branches(postleitzahl, radius_km)
 
 @st.cache_data(ttl=1800)
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  adressen_cache, stadt_name = get_marktguru_branches(postleitzahl, radius_km)
-  fb = f"{postleitzahl} {stadt_name}".strip()
+  adressen_cache, stadt_name = get_real_osm_stores_v17(postleitzahl, radius_km)
   headers = {
       "User-Agent": "Mozilla/5.0",
       "x-clientkey": "WU/RH+PMG2xDYzrNJghhzw==",
       "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2=",
   }
   api_url = f"https://api{d}marktguru{d}de/api/v1/offers/search"
-  for begriff in ["Hähnchen", "Hackfleisch", "Kartoffeln", "Pasta", "Käse", "Gemüse", "Sahne", "Tomaten"]:
+  for begriff in ["Hähnchen", "Hackfleisch", "Kartoffeln", "Pasta", "Käse", "Gemüse", "Sahne", "Tomaten", "Milch", "Obst"]:
     try:
       resp = requests.get(
           api_url,
-          params={"as": "web", "limit": 3, "offset": 0, "q": begriff, "zipCode": postleitzahl},
+          params={"as": "web", "limit": 5, "offset": 0, "q": begriff, "zipCode": postleitzahl},
           headers=headers,
-          timeout=4,
+          timeout=5,
       )
       if resp.status_code == 200:
         for item in resp.json().get("results", []):
-          laden = item.get("advertisers", [{}])[0].get("name", "Supermarkt")
+          laden = item.get("advertisers", [{}])[0].get("name", "").strip()
+          if not laden:
+            continue
+          b_key = normalize_brand(laden)
           prod = item.get("product", {}).get("name", begriff)
           beschr = item.get("description", "")
           preis = item.get("price", 0.0)
-          b_key = normalize_brand(laden)
+
+          br = item.get("nearestBranch") or item.get("branch") or {}
+          if isinstance(br, dict) and br.get("street"):
+            dist_m = br.get("distance")
+            if dist_m is not None and (float(dist_m) / 1000.0) > radius_km:
+              continue
+            st_str = f"{br.get('street', '')} {br.get('houseNumber', '')}".strip()
+            pc_str = str(br.get("zipCode") or postleitzahl).strip()
+            ct_str = (br.get("city") or stadt_name).strip()
+            adressen_cache[b_key] = f"{st_str}, {pc_str} {ct_str}".strip()
+
           if adressen_cache and b_key not in adressen_cache:
             continue
-          adr = adressen_cache.get(b_key) or fb
+          adr = adressen_cache.get(b_key) or f"{postleitzahl} {stadt_name}".strip()
+
           if preis and preis > 0:
             p_str = f"{preis:.2f}".replace(".", ",")
             z = f"{laden} ({adr}): {prod}" + (f" ({beschr[:35]})" if beschr else "") + f" – {p_str} €"
@@ -171,17 +227,6 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
               gefundene.append(z)
     except Exception:
       continue
-  if not gefundene:
-    fallback_items = [
-        ("lidl", "Lidl", "Hähnchenbrustfilet (500g) – 3,99 €"),
-        ("aldi", "ALDI Nord", "Spaghetti / Pasta (500g) – 0,79 €"),
-        ("rewe", "REWE", "Gemischtes Hackfleisch (500g) – 2,99 €"),
-        ("netto", "Netto", "Speisekartoffeln (2,5 kg) – 1,99 €"),
-        ("penny", "PENNY", "Passierte Tomaten (500g) – 0,69 €"),
-    ]
-    out = []
-    for k, name, prod_txt in fallback_items:
-      if not adressen_cache or k in adressen_cache:
-        out.append(f"{name} ({adressen_cache.get(k, fb)}): {prod_txt}")
-    return out or [f"Lidl ({fb}): Hähnchenbrustfilet (500g) – 3,99 €"]
-  return gefundene[:15]
+
+  return gefundene[:20]
+
