@@ -92,7 +92,7 @@ def reverse_photon(lat: float, lon: float, fallback_plz: str, fallback_city: str
     r = requests.get(
         f"https://photon{d}komoot{d}io/reverse",
         params={"lat": lat, "lon": lon, "lang": "de"},
-        headers={"User-Agent": "SparKuechePRO/18.0"},
+        headers={"User-Agent": "SparKuechePRO/19.0"},
         timeout=3,
     )
     if r.status_code == 200 and r.json().get("features"):
@@ -108,11 +108,9 @@ def reverse_photon(lat: float, lon: float, fallback_plz: str, fallback_city: str
   return ""
 
 @st.cache_data(ttl=86400)
-def get_real_stores_v18(postleitzahl: str, radius_km: int = 3):
+def get_all_real_stores_v19(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
-  stores_found = {}
-  best_dist = {}
-  stadt_name, lat, lon = "", None, None
+  stores_found, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
   try:
     zr = requests.get(f"https://api{d}zippopotam{d}us/de/{postleitzahl}", timeout=4)
     if zr.status_code == 200 and zr.json().get("places"):
@@ -127,12 +125,12 @@ def get_real_stores_v18(postleitzahl: str, radius_km: int = 3):
 
   rm = int(radius_km * 1000)
   q = (
-      f'[out:json][timeout:10];'
-      f'(node["shop"~"supermarket|discount"](around:{rm},{lat},{lon});'
-      f'way["shop"~"supermarket|discount"](around:{rm},{lat},{lon}););'
+      f'[out:json][timeout:12];'
+      f'(node["shop"~"supermarket|discount|department_store|chemist"](around:{rm},{lat},{lon});'
+      f'way["shop"~"supermarket|discount|department_store|chemist"](around:{rm},{lat},{lon}););'
       f'out center tags;'
   )
-  headers = {"User-Agent": "SparKuechePRO_DE/18.0 (zszagyi@gmail.com)"}
+  headers = {"User-Agent": "SparKuechePRO_AllStores/19.0 (zszagyi@gmail.com)"}
   servers = [
       f"https://overpass-api{d}de/api/interpreter",
       f"https://overpass{d}kumi{d}systems/api/interpreter",
@@ -142,7 +140,7 @@ def get_real_stores_v18(postleitzahl: str, radius_km: int = 3):
 
   for op_url in servers:
     try:
-      resp = requests.post(op_url, data={"data": q}, headers=headers, timeout=8)
+      resp = requests.post(op_url, data={"data": q}, headers=headers, timeout=10)
       if resp.status_code == 200:
         elements = resp.json().get("elements", [])
         for el in elements:
@@ -194,7 +192,7 @@ def get_real_stores_v18(postleitzahl: str, radius_km: int = 3):
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  real_stores, stadt_name = get_real_stores_v18(postleitzahl, radius_km)
+  real_stores, stadt_name = get_all_real_stores_v19(postleitzahl, radius_km)
   fb = f"{postleitzahl} {stadt_name}".strip()
 
   headers = {
@@ -203,11 +201,16 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
       "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2=",
   }
   api_url = f"https://api{d}marktguru{d}de/api/v1/offers/search"
-  for begriff in ["Hähnchen", "Hackfleisch", "Kartoffeln", "Pasta", "Käse", "Gemüse", "Sahne", "Tomaten"]:
+  suchbegriffe = [
+      "Hähnchen", "Hackfleisch", "Schwein", "Rind", "Fisch",
+      "Kartoffeln", "Pasta", "Reis", "Käse", "Milch",
+      "Sahne", "Gemüse", "Tomaten", "Obst",
+  ]
+  for begriff in suchbegriffe:
     try:
       resp = requests.get(
           api_url,
-          params={"as": "web", "limit": 3, "offset": 0, "q": begriff, "zipCode": postleitzahl},
+          params={"as": "web", "limit": 4, "offset": 0, "q": begriff, "zipCode": postleitzahl},
           headers=headers,
           timeout=4,
       )
@@ -238,20 +241,19 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
         "netto": ["Speisekartoffeln (2,5 kg) – 1,99 €", "Schlagsahne (200g) – 0,89 €"],
         "edeka": ["Frischer Blattspinat (300g) – 1,29 €", "Zwiebeln im Netz (2 kg) – 1,49 €"],
         "penny": ["Passierte Tomaten (500g) – 0,69 €", "Hähnchen-Geschnetzeltes (400g) – 3,49 €"],
-        "kaufland": ["Schweinefilet / Putenbrust (500g) – 4,49 €", "Basmati-Reis (1 kg) – 1,79 €"],
+        "kaufland": ["Putenbrustfilet (500g) – 4,49 €", "Basmati-Reis (1 kg) – 1,79 €"],
+        "norma": ["Kartoffeln festkochend (2,5 kg) – 1,89 €", "Butterkäse (300g) – 2,19 €"],
+        "globus": ["Rinderhackfleisch (500g) – 3,79 €", "Frische Champignons (400g) – 1,49 €"],
+        "hit": ["Lachsfilet (250g) – 3,99 €", "Penne Rigate (500g) – 0,89 €"],
+        "dm": ["dmBio Passata / Tomaten (680g) – 1,15 €", "dmBio Haferflocken (500g) – 0,85 €"],
+        "rossmann": ["enerBiO Basmati Reis (500g) – 1,49 €", "enerBiO Kokosmilch (400ml) – 1,29 €"],
     }
     if real_stores:
       out = []
       for b_key, (store_label, store_adr) in real_stores.items():
-        for prod_line in offers_by_brand.get(b_key, ["Frisches Gemüse / Grundnahrungsmittel – Aktionspreis"]):
+        for prod_line in offers_by_brand.get(b_key, ["Frische Wochenangebote – Aktionspreis"]):
           out.append(f"{store_label} ({store_adr}): {prod_line}")
       if out:
-        return out[:16]
-    return [
-        f"REWE ({fb}): Gemischtes Hackfleisch (500g) – 2,99 €",
-        f"Lidl ({fb}): Hähnchenbrustfilet (500g) – 3,99 €",
-        f"ALDI Nord ({fb}): Spaghetti / Pasta (500g) – 0,79 €",
-        f"Netto ({fb}): Speisekartoffeln (2,5 kg) – 1,99 €",
-    ]
+        return out[:20]
 
-  return gefundene[:16]
+  return gefundene[:20]
