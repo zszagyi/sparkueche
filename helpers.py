@@ -13,24 +13,13 @@ import streamlit as st
 def calc_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
   r = 6371.0
   p1, p2 = math.radians(lat1), math.radians(lat2)
-  dp = math.radians(lat2 - lat1)
-  dl = math.radians(lon2 - lon1)
+  dp, dl = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
   a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
   return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 def format_day_card(txt: str) -> str:
-  txt = re.sub(
-      r"\s*(\**(?:👨‍🍳\s*)?Zubereitung\s*:?\**)",
-      r"\n\n\1",
-      txt,
-      flags=re.IGNORECASE,
-  )
-  txt = re.sub(
-      r"\s*(\**(?:🛒\s*)?Zutaten.*?:?\**)",
-      r"\n\n\1",
-      txt,
-      flags=re.IGNORECASE,
-  )
+  txt = re.sub(r"\s*(\**(?:👨‍🍳\s*)?Zubereitung\s*:?\**)", r"\n\n\1", txt, flags=re.IGNORECASE)
+  txt = re.sub(r"\s*(\**(?:🛒\s*)?Zutaten.*?:?\**)", r"\n\n\1", txt, flags=re.IGNORECASE)
   return txt.strip()
 
 def render_wochenplan_mit_bildern(plan_text: str):
@@ -69,34 +58,7 @@ def render_einkaufsliste_mit_logos(liste_text: str):
   st.html(html_out + "</div>")
 
 @st.cache_data(ttl=86400)
-def photon_reverse_or_search(query: str = "", lat: float = None, lon: float = None, fallback_plz: str = "", fallback_city: str = ""):
-  d = chr(46)
-  try:
-    if query:
-      params = {"q": query, "limit": 1, "lang": "de"}
-      if lat is not None and lon is not None:
-        params["lat"] = lat
-        params["lon"] = lon
-      r = requests.get(f"https://photon{d}komoot{d}io/api/", params=params, timeout=4)
-    else:
-      r = requests.get(f"https://photon{d}komoot{d}io/reverse", params={"lat": lat, "lon": lon, "lang": "de"}, timeout=4)
-    if r.status_code == 200 and r.json().get("features"):
-      feat = r.json()["features"][0]
-      props = feat.get("properties", {})
-      coords = feat.get("geometry", {}).get("coordinates", [None, None])
-      road = props.get("street") or props.get("name") or ""
-      hnr = props.get("housenumber", "")
-      pc = props.get("postcode") or fallback_plz
-      city = props.get("city") or props.get("town") or props.get("village") or fallback_city
-      if road and props.get("street"):
-        adr = f"{props['street']} {hnr}".strip() + f", {pc} {city}".strip()
-        return adr, coords[1], coords[0]
-  except Exception:
-    pass
-  return "", None, None
-
-@st.cache_data(ttl=86400)
-def get_filial_adressen_v3(postleitzahl: str, radius_km: int = 3):
+def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   adressen_map, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
   try:
@@ -108,95 +70,43 @@ def get_filial_adressen_v3(postleitzahl: str, radius_km: int = 3):
   except Exception:
     pass
 
-  if lat is None:
-    try:
-      pr = requests.get(f"https://photon{d}komoot{d}io/api/", params={"q": f"{postleitzahl} Deutschland", "limit": 1}, timeout=4)
-      if pr.status_code == 200 and pr.json().get("features"):
-        f0 = pr.json()["features"][0]
-        lon, lat = f0["geometry"]["coordinates"]
-        stadt_name = f0["properties"].get("city") or f0["properties"].get("name") or ""
-    except Exception:
-      pass
-
-  servers = [f"https://overpass-api{d}de/api/interpreter", f"https://overpass{d}kumi{d}systems/api/interpreter"]
-  rm = int(radius_km * 1000)
-  missing_coords = {}
-
   if lat is not None:
-    q = f'[out:json][timeout:12];nwr["shop"~"supermarket|discount"](around:{rm},{lat},{lon});out center tags;'
-    for op_url in servers:
+    rm = int(radius_km * 1000)
+    q = f'[out:json][timeout:10];nwr["shop"~"supermarket|discount"](around:{rm},{lat},{lon});out center tags;'
+    for op_url in [f"https://overpass-api{d}de/api/interpreter", f"https://overpass{d}kumi{d}systems/api/interpreter"]:
       try:
-        resp = requests.post(op_url, data={"data": q}, timeout=10)
+        resp = requests.post(op_url, data={"data": q}, timeout=8)
         if resp.status_code == 200:
           for el in resp.json().get("elements", []):
             tags = el.get("tags", {})
             raw_name = tags.get("brand") or tags.get("name") or ""
-            if not raw_name:
+            strasse = tags.get("addr:street", "")
+            if not (raw_name and strasse):
               continue
             key = normalize_brand(raw_name)
-            if not key:
-              continue
             el_lat = el.get("lat") or el.get("center", {}).get("lat")
             el_lon = el.get("lon") or el.get("center", {}).get("lon")
-            if not (el_lat and el_lon):
+            if not (key and el_lat and el_lon):
               continue
             km = calc_km(lat, lon, float(el_lat), float(el_lon))
-            if km > radius_km:
-              continue
-
-            strasse = tags.get("addr:street", "")
-            hausnr = tags.get("addr:housenumber", "")
-            plz_tag = tags.get("addr:postcode", postleitzahl)
-            ort_tag = tags.get("addr:city", stadt_name)
-            if not stadt_name and ort_tag:
-              stadt_name = ort_tag
-
-            km_txt = f"{km:.1f}".replace(".", ",")
-            if strasse:
-              if key not in best_dist or km < best_dist[key]:
-                best_dist[key] = km
-                adressen_map[key] = f"{strasse} {hausnr}".strip() + f", {plz_tag} {ort_tag}".strip() + f" ({km_txt} km)"
-            else:
-              if key not in missing_coords or km < missing_coords[key][0]:
-                missing_coords[key] = (km, float(el_lat), float(el_lon))
-          break
+            if km <= radius_km and (key not in best_dist or km < best_dist[key]):
+              best_dist[key] = km
+              hnr = tags.get("addr:housenumber", "")
+              pc = tags.get("addr:postcode", postleitzahl)
+              ort = tags.get("addr:city", stadt_name)
+              km_txt = f"{km:.1f}".replace(".", ",")
+              adressen_map[key] = f"{strasse} {hnr}".strip() + f", {pc} {ort}".strip() + f" ({km_txt} km)"
+          if adressen_map:
+            break
       except Exception:
         continue
-
-  for key, (km, m_lat, m_lon) in missing_coords.items():
-    if key not in adressen_map and km <= radius_km:
-      rev_adr, _, _ = photon_reverse_or_search(lat=m_lat, lon=m_lon, fallback_plz=postleitzahl, fallback_city=stadt_name)
-      if rev_adr:
-        km_txt = f"{km:.1f}".replace(".", ",")
-        adressen_map[key] = f"{rev_adr} ({km_txt} km)"
-
-  if lat is not None:
-    for brand in ["Lidl", "Aldi", "Rewe", "Edeka", "Netto", "Penny", "Kaufland"]:
-      b_key = brand.lower()
-      if b_key not in adressen_map:
-        adr, f_lat, f_lon = photon_reverse_or_search(
-            query=f"{brand} {postleitzahl} {stadt_name}".strip(),
-            lat=lat,
-            lon=lon,
-            fallback_plz=postleitzahl,
-            fallback_city=stadt_name,
-        )
-        if adr and f_lat and f_lon:
-          km = calc_km(lat, lon, float(f_lat), float(f_lon))
-          if km <= radius_km:
-            km_txt = f"{km:.1f}".replace(".", ",")
-            adressen_map[b_key] = f"{adr} ({km_txt} km)"
-
   return adressen_map, stadt_name
-
-def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
-  return get_filial_adressen_v3(postleitzahl, radius_km)
 
 @st.cache_data(ttl=1800)
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  adressen_cache, stadt_name = get_filial_adressen_v3(postleitzahl, radius_km)
+  adressen_cache, stadt_name = get_filial_adressen(postleitzahl, radius_km)
   fb = f"{postleitzahl} {stadt_name}".strip()
   headers = {"User-Agent": "Mozilla/5.0", "x-clientkey": "WU/RH+PMG2xDYzrNJghhzw==", "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2="}
   api_url = f"https://api{d}marktguru{d}de/api/v1/offers/search"
@@ -209,13 +119,10 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
           prod = item.get("product", {}).get("name", begriff)
           beschr = item.get("description", "")
           preis = item.get("price", 0.0)
-          adr = adressen_cache.get(normalize_brand(laden))
-          if adressen_cache and not adr:
-            continue
-          adr_display = adr or fb
+          adr = adressen_cache.get(normalize_brand(laden)) or fb
           if preis and preis > 0:
             p_str = f"{preis:.2f}".replace(".", ",")
-            z = f"{laden} ({adr_display}): {prod}" + (f" ({beschr[:40]})" if beschr else "") + f" – {p_str} €"
+            z = f"{laden} ({adr}): {prod}" + (f" ({beschr[:40]})" if beschr else "") + f" – {p_str} €"
             if z not in gefundene:
               gefundene.append(z)
     except Exception:
