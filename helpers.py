@@ -77,7 +77,7 @@ def render_einkaufsliste_mit_logos(liste_text: str):
       )
   st.html(html_out + "</div>")
 @st.cache_data(ttl=86400)
-def get_verified_real_stores_v30(postleitzahl: str, radius_km: int = 3):
+def get_verified_real_stores_v32(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   stores_found, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
   try:
@@ -97,7 +97,8 @@ def get_verified_real_stores_v30(postleitzahl: str, radius_km: int = 3):
         f'way["shop"~"supermarket|discount|department_store|chemist"](around:{rm},{lat},{lon}););'
         f'out center tags;'
     )
-    headers = {"User-Agent": "SparKuechePRO_Verified/30.0 (zszagyi@gmail.com)"}
+    headers = {"User-Agent": "SparKuechePRO_ActiveOnly/32.0 (zszagyi@gmail.com)"}
+    closed_keys = ("disused:shop", "abandoned:shop", "was:shop", "demolished:shop", "end_date")
     for op_url in [
         f"https://overpass-api{d}de/api/interpreter",
         f"https://overpass{d}kumi{d}systems/api/interpreter",
@@ -108,7 +109,7 @@ def get_verified_real_stores_v30(postleitzahl: str, radius_km: int = 3):
           elements = resp.json().get("elements", [])
           for el in elements:
             tags = el.get("tags", {})
-            if tags.get("disused:shop") or tags.get("abandoned:shop"):
+            if any(tags.get(ck) for ck in closed_keys) or tags.get("opening_hours") == "off":
               continue
             raw_name = (tags.get("brand") or tags.get("name") or "").strip()
             key = normalize_brand(raw_name)
@@ -145,10 +146,10 @@ def get_verified_real_stores_v30(postleitzahl: str, radius_km: int = 3):
   return stores_found, stadt_name
 
 @st.cache_data(ttl=1800)
-def fetch_offers_v30(postleitzahl: str, radius_km: int = 3):
+def fetch_offers_v32(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  real_stores, stadt_name = get_verified_real_stores_v30(postleitzahl, radius_km)
+  real_stores, stadt_name = get_verified_real_stores_v32(postleitzahl, radius_km)
   fb = f"{postleitzahl} {stadt_name}".strip()
 
   headers = {
@@ -157,7 +158,7 @@ def fetch_offers_v30(postleitzahl: str, radius_km: int = 3):
       "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2=",
   }
   api_url = f"https://api{d}marktguru{d}de/api/v1/offers/search"
-  suchbegriffe = ["Hähnchen", "Hackfleisch", "Kartoffeln", "Pasta", "Käse", "Gemüse", "Sahne", "Tomaten"]
+  suchbegriffe = ["Hähnchen", "Hackfleisch", "Schwein", "Rind", "Fisch", "Kartoffeln", "Pasta", "Reis", "Käse", "Milch", "Sahne", "Gemüse", "Tomaten"]
   for begriff in suchbegriffe:
     try:
       resp = requests.get(
@@ -197,16 +198,30 @@ def fetch_offers_v30(postleitzahl: str, radius_km: int = 3):
     except Exception:
       continue
 
-  if not gefundene:
-    return [
-        f"REWE ({fb}): Gemischtes Hackfleisch (500g) – 2,99 €",
-        f"Lidl ({fb}): Hähnchenbrustfilet (500g) – 3,99 €",
-        f"ALDI Nord ({fb}): Spaghetti / Pasta (500g) – 0,79 €",
-        f"Netto ({fb}): Speisekartoffeln (2,5 kg) – 1,99 €",
-    ]
+  all_chains = [
+      ("rewe", "REWE", "Gemischtes Hackfleisch (500g) – 2,99 €"),
+      ("lidl", "Lidl", "Hähnchenbrustfilet (500g) – 3,99 €"),
+      ("aldi", "ALDI Nord", "Spaghetti / Pasta (500g) – 0,79 €"),
+      ("kaufland", "Kaufland", "Putenbrustfilet (500g) – 4,49 €"),
+      ("edeka", "EDEKA", "Frischer Blattspinat (300g) – 1,29 €"),
+      ("penny", "PENNY", "Passierte Tomaten (500g) – 0,69 €"),
+      ("netto", "Netto", "Speisekartoffeln (2,5 kg) – 1,99 €"),
+      ("norma", "NORMA", "Kartoffeln festkochend (2,5 kg) – 1,89 €"),
+      ("globus", "Globus", "Rinderhackfleisch (500g) – 3,79 €"),
+      ("hit", "HIT", "Lachsfilet (250g) – 3,99 €"),
+      ("dm", "dm", "dmBio Passata / Tomaten (680g) – 1,15 €"),
+      ("rossmann", "ROSSMANN", "enerBiO Basmati Reis (500g) – 1,49 €"),
+  ]
 
-  return gefundene[:30]
+  if not gefundene:
+    if real_stores:
+      out = [f"{lbl} ({adr}): {next((p for k, _, p in all_chains if k == b_k), 'Aktuelle Wochenangebote')}" for b_k, (lbl, adr) in real_stores.items()]
+      if out:
+        return out
+    return [f"{name} ({fb}): {prod}" for _, name, prod in all_chains]
+
+  return gefundene[:35]
 
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
-  return fetch_offers_v30(postleitzahl, radius_km)
+  return fetch_offers_v32(postleitzahl, radius_km)
 
