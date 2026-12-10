@@ -1,8 +1,5 @@
-import json
 import math
 import re
-from google import genai
-from google.genai import types
 from helpers_extra import (
     erstelle_pdf,
     get_store_badge_html,
@@ -89,36 +86,7 @@ def render_einkaufsliste_mit_logos(liste_text: str):
   st.html(html_out + "</div>")
 
 @st.cache_data(ttl=86400)
-def fetch_gemini_real_stores(postleitzahl: str, stadt_name: str, radius_km: int):
-  adressen_map = {}
-  try:
-    api_key = st.secrets["GEMINI_API_KEY"]
-    client = genai.Client(api_key=api_key)
-    prompt = (
-        f"Liste die aktuell existierenden Supermärkte und Discounter (Lidl, ALDI, REWE, EDEKA, Netto, Penny, Kaufland) "
-        f"in und um die deutsche Postleitzahl {postleitzahl} {stadt_name} (Umkreis {radius_km} km) auf. "
-        f"Nenne NUR wirklich existierende Filialen mit echter Straße, Hausnummer, PLZ und Ort! Keine geschlossenen Filialen! "
-        f'Antworte ausschließlich als JSON-Objekt: {{"lidl": "Straße Nr., PLZ Ort", "rewe": "Straße Nr., PLZ Ort"}}'
-    )
-    for m_name in ["gemini-flash-latest", "gemini-3-flash-preview", "gemini-2.5-flash"]:
-      try:
-        resp = client.models.generate_content(model=m_name, contents=prompt)
-        m = re.search(r"\{.*\}", resp.text.strip(), re.DOTALL)
-        if m:
-          data = json.loads(m.group(0))
-          for k, v in data.items():
-            if v and isinstance(v, str) and any(ch.isdigit() for ch in v):
-              adressen_map[normalize_brand(k)] = v.strip()
-        if adressen_map:
-          break
-      except Exception:
-        continue
-  except Exception:
-    pass
-  return adressen_map
-
-@st.cache_data(ttl=86400)
-def get_stores_with_addresses_v9(postleitzahl: str, radius_km: int = 3):
+def get_verified_osm_stores(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   adressen_map, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
   try:
@@ -130,25 +98,33 @@ def get_stores_with_addresses_v9(postleitzahl: str, radius_km: int = 3):
   except Exception:
     pass
 
-  if lat is not None:
-    rm = int(radius_km * 1000)
-    q = f'[out:json][timeout:8];nwr["shop"~"supermarket|discount"](around:{rm},{lat},{lon});out center tags;'
+  if lat is None:
+    return adressen_map, stadt_name
+
+  rm = int(radius_km * 1000)
+  q = (
+      f'[out:json][timeout:12];'
+      f'(node["shop"~"supermarket|discount"](around:{rm},{lat},{lon});'
+      f'way["shop"~"supermarket|discount"](around:{rm},{lat},{lon}););'
+      f'out center tags;'
+  )
+  headers = {"User-Agent": "SparKuechePRO_Verified/13.0"}
+  servers = [
+      f"https://overpass-api{d}de/api/interpreter",
+      f"https://overpass{d}kumi{d}systems/api/interpreter",
+      f"https://overpass{d}private{d}coffee/api/interpreter",
+  ]
+  for op_url in servers:
     try:
-      resp = requests.post(
-          f"https://overpass-api{d}de/api/interpreter",
-          data={"data": q},
-          headers={"User-Agent": "SparKuechePRO/9.0"},
-          timeout=6,
-      )
+      resp = requests.post(op_url, data={"data": q}, headers=headers, timeout=10)
       if resp.status_code == 200:
-        for el in resp.json().get("elements", []):
+        elements = resp.json().get("elements", [])
+        for el in elements:
           tags = el.get("tags", {})
           if tags.get("disused:shop") or tags.get("abandoned:shop"):
             continue
           raw_name = tags.get("brand") or tags.get("name") or ""
-          strasse = tags.get("addr:street", "").strip()
-          hausnr = tags.get("addr:housenumber", "").strip()
-          if not (raw_name and strasse and hausnr):
+          if not raw_name:
             continue
           key = normalize_brand(raw_name)
           el_lat = el.get("lat") or el.get("center", {}).get("lat")
@@ -156,31 +132,38 @@ def get_stores_with_addresses_v9(postleitzahl: str, radius_km: int = 3):
           if not (key and el_lat and el_lon):
             continue
           km = calc_km(lat, lon, float(el_lat), float(el_lon))
-          if km <= radius_km and (key not in best_dist or km < best_dist[key]):
-            best_dist[key] = km
-            pc = tags.get("addr:postcode", postleitzahl).strip()
-            ort = tags.get("addr:city", stadt_name).strip()
-            km_txt = f"{km:.1f}".replace(".", ",")
-            adressen_map[key] = f"{strasse} {hausnr}, {pc} {ort} ({km_txt} km)"
-    except Exception:
-      pass
+          if km > radius_km:
+            continue
 
-  if len(adressen_map) < 2:
-    ai_stores = fetch_gemini_real_stores(postleitzahl, stadt_name, radius_km)
-    for k, v in ai_stores.items():
-      if k not in adressen_map:
-        adressen_map[k] = v
+          strasse = tags.get("addr:street", "").strip()
+          hausnr = tags.get("addr:housenumber", "").strip()
+          pc = tags.get("addr:postcode", postleitzahl).strip()
+          ort = tags.get("addr:city", stadt_name).strip()
+          if not stadt_name and ort:
+            stadt_name = ort
+
+          if strasse:
+            full_adr = f"{strasse} {hausnr}".strip() + f", {pc} {ort}".strip()
+            if key not in best_dist or km < best_dist[key]:
+              best_dist[key] = km
+              adressen_map[key] = full_adr
+          elif key not in adressen_map:
+            adressen_map[key] = f"{pc} {ort}".strip()
+        if elements:
+          break
+    except Exception:
+      continue
 
   return adressen_map, stadt_name
 
 def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
-  return get_stores_with_addresses_v9(postleitzahl, radius_km)
+  return get_verified_osm_stores(postleitzahl, radius_km)
 
 @st.cache_data(ttl=1800)
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  adressen_cache, stadt_name = get_stores_with_addresses_v9(postleitzahl, radius_km)
+  adressen_cache, stadt_name = get_verified_osm_stores(postleitzahl, radius_km)
   fb = f"{postleitzahl} {stadt_name}".strip()
   headers = {
       "User-Agent": "Mozilla/5.0",
@@ -208,7 +191,7 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
           adr = adressen_cache.get(b_key) or fb
           if preis and preis > 0:
             p_str = f"{preis:.2f}".replace(".", ",")
-            z = f"{laden} ({adr}): {prod}" + (f" ({beschr[:40]})" if beschr else "") + f" – {p_str} €"
+            z = f"{laden} ({adr}): {prod}" + (f" ({beschr[:35]})" if beschr else "") + f" – {p_str} €"
             if z not in gefundene:
               gefundene.append(z)
     except Exception:
