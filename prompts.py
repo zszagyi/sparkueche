@@ -81,7 +81,7 @@ def baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_
       f"- Schreibe VOR JEDEM EINZELNEN TAG exakt das Trennzeichen ---TAG_START---!\n"
       f"- Direkt unter jedem Tag MÜSSEN sofort die dazugehörigen Zutaten (mit exakten Gramm/ml/Stück für {personen} Personen) UND danach nach einer Leerzeile die Zubereitung stehen!\n"
       f"- Schreibe nach dem letzten Tag exakt das Trennzeichen ---BILANZ_START--- für die Gesamtkosten.\n"
-      f"- STRENGES VERBOT VON ERFUNDENEN ADRESSEN: Übernimm den Supermarkt-Namen und die Klammer-Adresse (Straße/Hausnummer oder PLZ/Ort) EXAKT 1:1 aus der oben stehenden Liste! Erfinde NIEMALS eigene Straßennamen oder Hausnummern!\n\n"
+      f"- ABSOLUTES VERBOT VON ERFUNDENEN ADRESSEN: Übernimm den Supermarkt-Namen und die Klammer-Adresse EXAKT 1:1 aus der Liste oben! Schreibe NIEMALS eigene Straßennamen oder Hausnummern dazu!\n\n"
       f"STRUKTUR TEIL 1:\n"
       f"**Erkannte Vorräte zu Hause:** [Kurze Info]\n\n"
       f"---TAG_START---\n"
@@ -96,5 +96,5 @@ def baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_
       f"**♻️ Zero-Waste-Bilanz & Wochen-Gesamtkosten:** [Summe in € + Budget-Check]\n\n"
       f"---LISTE_START---\n\n"
       f"STRUKTUR TEIL 2 (Einkaufsliste fürs Handy):\n"
-      f"Sortiere nach Supermärkten (übernimm den Namen + die echte Klammer-Adresse EXAKT 1:1 aus der Liste oben, erfinde KEINE Straßen!). Nutze Checkboxen (☐), Packungsgröße und Preis."
+      f"Sortiere nach Supermärkten (übernimm den Namen und die Klammer-Adresse EXAKT 1:1 aus der Liste oben, erfinde KEINE Straßen oder Hausnummern!). Nutze Checkboxen (☐), Packungsgröße und Preis."
   )
