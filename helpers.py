@@ -77,7 +77,29 @@ def render_einkaufsliste_mit_logos(liste_text: str):
       )
   st.html(html_out + "</div>")
 @st.cache_data(ttl=86400)
-def get_verified_real_stores_v32(postleitzahl: str, radius_km: int = 3):
+def resolve_coord_address(lat: float, lon: float, fallback_plz: str, fallback_city: str) -> str:
+  d = chr(46)
+  try:
+    r = requests.get(
+        f"https://photon{d}komoot{d}io/reverse",
+        params={"lat": lat, "lon": lon, "lang": "de"},
+        headers={"User-Agent": "SparKuechePRO/33.0"},
+        timeout=3,
+    )
+    if r.status_code == 200 and r.json().get("features"):
+      p = r.json()["features"][0].get("properties", {})
+      st_name = (p.get("street") or "").strip()
+      hnr = (p.get("housenumber") or "").strip()
+      pc = (p.get("postcode") or fallback_plz).strip()
+      city = (p.get("city") or p.get("town") or p.get("village") or fallback_city).strip()
+      if st_name:
+        return f"{st_name} {hnr}".strip() + f", {pc} {city}".strip()
+  except Exception:
+    pass
+  return ""
+
+@st.cache_data(ttl=86400)
+def get_verified_real_stores_v33(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   stores_found, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
   try:
@@ -92,19 +114,22 @@ def get_verified_real_stores_v32(postleitzahl: str, radius_km: int = 3):
   if lat is not None:
     rm = int(radius_km * 1000)
     q = (
-        f'[out:json][timeout:8];'
+        f'[out:json][timeout:10];'
         f'(node["shop"~"supermarket|discount|department_store|chemist"](around:{rm},{lat},{lon});'
         f'way["shop"~"supermarket|discount|department_store|chemist"](around:{rm},{lat},{lon}););'
         f'out center tags;'
     )
-    headers = {"User-Agent": "SparKuechePRO_ActiveOnly/32.0 (zszagyi@gmail.com)"}
+    headers = {"User-Agent": "SparKuechePRO_ActiveOnly/33.0 (zszagyi@gmail.com)"}
     closed_keys = ("disused:shop", "abandoned:shop", "was:shop", "demolished:shop", "end_date")
+    pending_coords = {}
+
     for op_url in [
         f"https://overpass-api{d}de/api/interpreter",
         f"https://overpass{d}kumi{d}systems/api/interpreter",
+        f"https://overpass{d}private{d}coffee/api/interpreter",
     ]:
       try:
-        resp = requests.post(op_url, data={"data": q}, headers=headers, timeout=6)
+        resp = requests.post(op_url, data={"data": q}, headers=headers, timeout=8)
         if resp.status_code == 200:
           elements = resp.json().get("elements", [])
           for el in elements:
@@ -133,23 +158,35 @@ def get_verified_real_stores_v32(postleitzahl: str, radius_km: int = 3):
             if not stadt_name and ort:
               stadt_name = ort
 
-            if strasse:
-              full_adr = f"{strasse} {hausnr}".strip() + f", {pc} {ort}".strip()
+            if strasse and hausnr:
               if key not in best_dist or km < best_dist[key]:
                 best_dist[key] = km
-                stores_found[key] = (raw_name, full_adr)
-          if stores_found:
+                stores_found[key] = (raw_name, f"{strasse} {hausnr}, {pc} {ort}")
+            else:
+              if key not in pending_coords or km < pending_coords[key][0]:
+                pending_coords[key] = (km, raw_name, float(el_lat), float(el_lon), pc, ort, strasse)
+          if elements:
             break
       except Exception:
         continue
 
+    for key, (km, r_name, m_lat, m_lon, pc, ort, part_st) in pending_coords.items():
+      if key not in stores_found:
+        rev = resolve_coord_address(m_lat, m_lon, pc or postleitzahl, ort or stadt_name)
+        if rev:
+          stores_found[key] = (r_name, rev)
+        elif part_st:
+          stores_found[key] = (r_name, f"{part_st}, {pc} {ort}".strip())
+        else:
+          stores_found[key] = (r_name, f"{pc} {ort}".strip())
+
   return stores_found, stadt_name
 
 @st.cache_data(ttl=1800)
-def fetch_offers_v32(postleitzahl: str, radius_km: int = 3):
+def fetch_offers_v33(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  real_stores, stadt_name = get_verified_real_stores_v32(postleitzahl, radius_km)
+  real_stores, stadt_name = get_verified_real_stores_v33(postleitzahl, radius_km)
   fb = f"{postleitzahl} {stadt_name}".strip()
 
   headers = {
@@ -223,5 +260,5 @@ def fetch_offers_v32(postleitzahl: str, radius_km: int = 3):
   return gefundene[:35]
 
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
-  return fetch_offers_v32(postleitzahl, radius_km)
+  return fetch_offers_v33(postleitzahl, radius_km)
 
