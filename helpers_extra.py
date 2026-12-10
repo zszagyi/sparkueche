@@ -11,18 +11,20 @@ BADGES = {
     "aldi": ("#001E78", "#FFFFFF", "2px solid #F39200", "ALDI"),
     "rewe": ("#CC071E", "#FFFFFF", "none", "REWE"),
     "edeka": ("#FFE500", "#005AA9", "1px solid #005AA9", "EDEKA"),
+    "marktkauf": ("#004B93", "#FFFFFF", "2px solid #F39200", "MARKTKAUF"),
     "netto": ("#FFE500", "#D4001A", "none", "NETTO"),
     "penny": ("#CD1414", "#FFE500", "none", "PENNY"),
     "kaufland": ("#E10915", "#FFFFFF", "none", "KAUFLAND"),
     "norma": ("#D4001A", "#FFE500", "none", "NORMA"),
     "globus": ("#006633", "#FFFFFF", "none", "GLOBUS"),
     "hit": ("#E30613", "#FFFFFF", "none", "HIT"),
-    "dm": ("#002878", "#FFFFFF", "2px solid #E20074", "dm"),
-    "rossmann": ("#C8102E", "#FFFFFF", "none", "ROSSMANN"),
 }
+
 
 def normalize_brand(name: str) -> str:
   low = name.lower()
+  if "marktkauf" in low:
+    return "marktkauf"
   for b in [
       "lidl",
       "aldi",
@@ -34,14 +36,13 @@ def normalize_brand(name: str) -> str:
       "norma",
       "globus",
       "hit",
-      "dm",
-      "rossmann",
   ]:
     if b in low:
       return b
-  if any(x in low for x in ["e-center", "e center", "marktkauf"]):
+  if any(x in low for x in ["e-center", "e center"]):
     return "edeka"
   return low.split()[0] if low.split() else ""
+
 
 def get_store_badge_html(line_text: str):
   brand = normalize_brand(line_text)
@@ -54,6 +55,7 @@ def get_store_badge_html(line_text: str):
     )
   return ""
 
+
 def render_share_box(location_key: str, app_url: str = SITE_LINK):
   d = chr(46)
   target = app_url or SITE_LINK
@@ -65,7 +67,9 @@ def render_share_box(location_key: str, app_url: str = SITE_LINK):
   enc_url = urllib.parse.quote(target)
   enc_txt = urllib.parse.quote(share_txt)
   wa_url = f"https://api{d}whatsapp{d}com/send?text={enc_txt}"
-  fb_url = f"https://www{d}facebook{d}com/sharer/sharer.php?u={enc_url}&quote={enc_txt}"
+  fb_url = (
+      f"https://www{d}facebook{d}com/sharer/sharer.php?u={enc_url}&quote={enc_txt}"
+  )
   msgr_url = f"fb-messenger://share/?link={enc_url}"
 
   c1, c2 = st.columns(2)
@@ -74,12 +78,17 @@ def render_share_box(location_key: str, app_url: str = SITE_LINK):
     st.link_button("💬 Messenger", msgr_url, use_container_width=True)
   with c2:
     st.link_button("🔵 Facebook", fb_url, use_container_width=True)
-    if st.button("📸 Instagram", key=f"ig_{location_key}", use_container_width=True):
-      st.session_state[f"show_ig_{location_key}"] = not st.session_state.get(f"show_ig_{location_key}", False)
+    if st.button(
+        "📸 Instagram", key=f"ig_{location_key}", use_container_width=True
+    ):
+      st.session_state[f"show_ig_{location_key}"] = not st.session_state.get(
+          f"show_ig_{location_key}", False
+      )
 
   if st.session_state.get(f"show_ig_{location_key}", False):
     st.caption("Text kopieren & in deiner Instagram Story / DM einfügen:")
     st.code(share_txt, language=None)
+
 
 def erstelle_pdf(wochenplan_text: str, einkaufsliste_text: str, postleitzahl: str):
   pdf = FPDF()
@@ -88,11 +97,32 @@ def erstelle_pdf(wochenplan_text: str, einkaufsliste_text: str, postleitzahl: st
 
   def clean(txt):
     txt = re.sub(r"\[IMG:\s*.*?\]", "", txt)
-    for o, n in [("**", ""), ("### ", ""), ("## ", ""), ("# ", ""), ("☐", "[ ]"), ("€", "EUR"), ("–", "-")]:
+    for o, n in [
+        ("**", ""),
+        ("### ", ""),
+        ("## ", ""),
+        ("# ", ""),
+        ("☐", "[ ]"),
+        ("€", "EUR"),
+        ("–", "-"),
+    ]:
       txt = txt.replace(o, n)
-    return re.sub(r"[^\x00-\xff]", "", txt).encode("latin-1", "replace").decode("latin-1").strip()
+    return (
+        re.sub(r"[^\x00-\xff]", "", txt)
+        .encode("latin-1", "replace")
+        .decode("latin-1")
+        .strip()
+    )
 
-  for title, content, fsize, lh in [(f"SparKueche PRO - Wochenplan (PLZ {postleitzahl})", wochenplan_text, 10, 6), ("Einkaufsliste zum Abhaken", einkaufsliste_text, 11, 7)]:
+  for title, content, fsize, lh in [
+      (
+          f"SparKueche PRO - Wochenplan (PLZ {postleitzahl})",
+          wochenplan_text,
+          10,
+          6,
+      ),
+      ("Einkaufsliste zum Abhaken", einkaufsliste_text, 11, 7),
+  ]:
     pdf.add_page()
     pdf.set_font("Helvetica", "B", 15)
     pdf.cell(pdf.epw, 10, clean(title), new_x="LMARGIN", new_y="NEXT")
@@ -107,9 +137,11 @@ def erstelle_pdf(wochenplan_text: str, einkaufsliste_text: str, postleitzahl: st
         pdf.ln(3)
   return bytes(pdf.output())
 
+
 @st.cache_resource
 def get_fallback_counter():
   return {"db": 0}
+
 
 def get_total_visitors(is_new_visit: bool) -> int:
   d = chr(46)
@@ -117,7 +149,10 @@ def get_total_visitors(is_new_visit: bool) -> int:
   if is_new_visit:
     fb["db"] += 1
     try:
-      r = requests.get(f"https://api{d}counterapi{d}dev/v1/sparkueche_de_pro/visits/up", timeout=2)
+      r = requests.get(
+          f"https://api{d}counterapi{d}dev/v1/sparkueche_de_pro/visits/up",
+          timeout=2,
+      )
       if r.status_code == 200:
         val = r.json().get("count")
         if isinstance(val, int) and val > 0:
@@ -127,7 +162,10 @@ def get_total_visitors(is_new_visit: bool) -> int:
 
   if "cloud_visits" not in st.session_state:
     try:
-      r = requests.get(f"https://api{d}counterapi{d}dev/v1/sparkueche_de_pro/visits", timeout=2)
+      r = requests.get(
+          f"https://api{d}counterapi{d}dev/v1/sparkueche_de_pro/visits",
+          timeout=2,
+      )
       if r.status_code == 200:
         val = r.json().get("count")
         if isinstance(val, int) and val > 0:
