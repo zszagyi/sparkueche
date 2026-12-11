@@ -101,29 +101,44 @@ def render_einkaufsliste_mit_logos(liste_text: str):
       )
   st.html(html_out + "</div>")
 @st.cache_data(ttl=86400)
-def get_strict_verified_stores_v48(postleitzahl: str, radius_km: int = 3):
+def get_strict_verified_stores_v49(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   stores_found, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
+  headers = {"User-Agent": "SparKuechePRO_Strict/49.0 (zszagyi@gmail.com)"}
+
   try:
-    zr = requests.get(f"https://api{d}zippopotam{d}us/de/{postleitzahl}", timeout=4)
-    if zr.status_code == 200 and zr.json().get("places"):
-      p0 = zr.json()["places"][0]
-      lat, lon = float(p0["latitude"]), float(p0["longitude"])
-      stadt_name = p0.get("place name", "")
+    nr = requests.get(
+        f"https://nominatim{d}openstreetmap{d}org/search",
+        params={"postalcode": postleitzahl, "country": "Germany", "format": "json", "limit": 1},
+        headers=headers,
+        timeout=5,
+    )
+    if nr.status_code == 200 and nr.json():
+      lat, lon = float(nr.json()[0]["lat"]), float(nr.json()[0]["lon"])
+      stadt_name = nr.json()[0].get("display_name", "").split(",")[0].strip()
   except Exception:
     pass
+
+  if lat is None:
+    try:
+      zr = requests.get(f"https://api{d}zippopotam{d}us/de/{postleitzahl}", timeout=4)
+      if zr.status_code == 200 and zr.json().get("places"):
+        p0 = zr.json()["places"][0]
+        lat, lon = float(p0["latitude"]), float(p0["longitude"])
+        stadt_name = p0.get("place name", "")
+    except Exception:
+      pass
 
   if lat is None:
     return stores_found, stadt_name
 
   rm = int(radius_km * 1000)
   q = (
-      f'[out:json][timeout:12];'
+      f'[out:json][timeout:14];'
       f'(node["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon});'
       f'way["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon}););'
       f'out center tags;'
   )
-  headers = {"User-Agent": "SparKuechePRO_Strict/48.0 (zszagyi@gmail.com)"}
   closed_keys = ("disused:shop", "abandoned:shop", "was:shop", "demolished:shop", "end_date")
   need_reverse = {}
 
@@ -140,8 +155,10 @@ def get_strict_verified_stores_v48(postleitzahl: str, radius_km: int = 3):
           tags = el.get("tags", {})
           if any(tags.get(ck) for ck in closed_keys) or tags.get("opening_hours") == "off":
             continue
-          raw_name = (tags.get("brand") or tags.get("name") or "").strip()
+          raw_name = (tags.get("brand") or tags.get("operator") or tags.get("name") or "").strip()
           key = normalize_brand(raw_name)
+          if key not in SUPERMARKET_KEYS:
+            key = normalize_brand(tags.get("name", ""))
           if key not in SUPERMARKET_KEYS:
             continue
           el_lat = el.get("lat") or el.get("center", {}).get("lat")
@@ -160,17 +177,16 @@ def get_strict_verified_stores_v48(postleitzahl: str, radius_km: int = 3):
           if pc and pc != postleitzahl and radius_km <= 3:
             continue
 
-          if not pc:
-            pc = postleitzahl
           if not stadt_name and ort:
             stadt_name = ort
 
-          if strasse and hausnr:
+          disp_name = (tags.get("brand") or tags.get("name") or raw_name).strip()
+          if strasse and hausnr and pc:
             if key not in best_dist or km < best_dist[key]:
               best_dist[key] = km
-              stores_found[key] = (raw_name, f"{strasse} {hausnr}, {pc} {ort}")
+              stores_found[key] = (disp_name, f"{strasse} {hausnr}, {pc} {ort}")
           elif key not in need_reverse or km < need_reverse[key][0]:
-            need_reverse[key] = (km, raw_name, float(el_lat), float(el_lon), pc, ort, strasse)
+            need_reverse[key] = (km, disp_name, float(el_lat), float(el_lon), pc, ort, strasse)
         if elements:
           break
     except Exception:
@@ -191,14 +207,14 @@ def get_strict_verified_stores_v48(postleitzahl: str, radius_km: int = 3):
           hnr = (p.get("housenumber") or "").strip()
           p_c = (p.get("postcode") or pc).strip()
           c_t = (p.get("city") or p.get("town") or ort).strip()
-          if p_c != postleitzahl and radius_km <= 3:
+          if p_c and p_c != postleitzahl and radius_km <= 3:
             continue
-          if st_n:
+          if st_n and p_c:
             stores_found[key] = (r_name, f"{st_n} {hnr}".strip() + f", {p_c} {c_t}".strip())
             continue
       except Exception:
         pass
-      if part_st:
+      if part_st and pc:
         stores_found[key] = (r_name, f"{part_st}, {pc} {ort}".strip())
 
   return stores_found, stadt_name
@@ -207,7 +223,7 @@ def get_strict_verified_stores_v48(postleitzahl: str, radius_km: int = 3):
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  real_stores, stadt_name = get_strict_verified_stores_v48(postleitzahl, radius_km)
+  real_stores, stadt_name = get_strict_verified_stores_v49(postleitzahl, radius_km)
 
   if not real_stores:
     return []
