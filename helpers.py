@@ -97,7 +97,7 @@ def render_einkaufsliste_mit_logos(liste_text: str):
                 f' margin-bottom:3px;">{line.replace("**", "")}</div>'
             )
     st.html(html_out + "</div>")
-    @st.cache_data(ttl=86400)
+@st.cache_data(ttl=86400)
 def get_verified_osm_stores_v20(postleitzahl: str, radius_km: int = 3):
     d = chr(46)
     osm_map, labels_map, best_dist, stadt_name, lat, lon = {}, {}, {}, "", None, None
