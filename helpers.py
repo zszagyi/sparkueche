@@ -101,7 +101,7 @@ def render_einkaufsliste_mit_logos(liste_text: str):
       )
   st.html(html_out + "</div>")
 @st.cache_data(ttl=86400)
-def get_real_stores_v46(postleitzahl: str, radius_km: int = 3):
+def get_strict_verified_stores_v47(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   stores_found, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
   try:
@@ -118,12 +118,12 @@ def get_real_stores_v46(postleitzahl: str, radius_km: int = 3):
 
   rm = int(radius_km * 1000)
   q = (
-      f'[out:json][timeout:10];'
+      f'[out:json][timeout:12];'
       f'(node["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon});'
       f'way["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon}););'
       f'out center tags;'
   )
-  headers = {"User-Agent": "SparKuechePRO_Live/46.0 (zszagyi@gmail.com)"}
+  headers = {"User-Agent": "SparKuechePRO_Strict/47.0 (zszagyi@gmail.com)"}
   closed_keys = ("disused:shop", "abandoned:shop", "was:shop", "demolished:shop", "end_date")
   need_reverse = {}
 
@@ -133,7 +133,7 @@ def get_real_stores_v46(postleitzahl: str, radius_km: int = 3):
       f"https://overpass{d}private{d}coffee/api/interpreter",
   ]:
     try:
-      resp = requests.post(op_url, data={"data": q}, headers=headers, timeout=8)
+      resp = requests.post(op_url, data={"data": q}, headers=headers, timeout=10)
       if resp.status_code == 200:
         elements = resp.json().get("elements", [])
         for el in elements:
@@ -192,8 +192,6 @@ def get_real_stores_v46(postleitzahl: str, radius_km: int = 3):
         pass
       if part_st:
         stores_found[key] = (r_name, f"{part_st}, {pc} {ort}".strip())
-      else:
-        stores_found[key] = (r_name, f"{pc} {ort}".strip())
 
   return stores_found, stadt_name
 
@@ -201,8 +199,7 @@ def get_real_stores_v46(postleitzahl: str, radius_km: int = 3):
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  real_stores, stadt_name = get_real_stores_v46(postleitzahl, radius_km)
-  fb = f"{postleitzahl} {stadt_name}".strip()
+  real_stores, stadt_name = get_strict_verified_stores_v47(postleitzahl, radius_km)
 
   headers = {
       "User-Agent": "Mozilla/5.0",
@@ -225,12 +222,10 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
           beschr = item.get("description", "")
           preis = item.get("price", 0.0)
           b_key = normalize_brand(laden)
-
           if b_key not in SUPERMARKET_KEYS:
             continue
-          if real_stores and b_key not in real_stores:
-            continue
 
+          verified_adr = ""
           br = item.get("nearestBranch") or item.get("branch") or item.get("store") or {}
           if isinstance(br, dict) and (br.get("street") or br.get("address")):
             dist_m = br.get("distance")
@@ -240,15 +235,19 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
             hn_p = str(br.get("houseNumber") or "").strip()
             pc_p = str(br.get("zipCode") or postleitzahl).strip()
             ct_p = (br.get("city") or stadt_name).strip()
-            adr = f"{st_p} {hn_p}".strip() + f", {pc_p} {ct_p}".strip()
-          elif b_key in real_stores:
-            adr = real_stores[b_key][1]
-          else:
-            adr = fb
+            if st_p:
+              verified_adr = f"{st_p} {hn_p}".strip() + f", {pc_p} {ct_p}".strip()
+              real_stores[b_key] = (laden, verified_adr)
+
+          if not verified_adr and b_key in real_stores:
+            verified_adr = real_stores[b_key][1]
+
+          if not verified_adr:
+            continue
 
           if preis and preis > 0:
             p_str = f"{preis:.2f}".replace(".", ",")
-            z = f"{laden} ({adr}): {prod}" + (f" ({beschr[:35]})" if beschr else "") + f" – {p_str} €"
+            z = f"{laden} ({verified_adr}): {prod}" + (f" ({beschr[:35]})" if beschr else "") + f" – {p_str} €"
             if z not in gefundene:
               gefundene.append(z)
     except Exception:
