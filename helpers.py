@@ -107,7 +107,7 @@ def reverse_address_osm(lat: float, lon: float, fallback_plz: str, fallback_city
     r = requests.get(
         f"https://photon{d}komoot{d}io/reverse",
         params={"lat": lat, "lon": lon, "lang": "de"},
-        headers={"User-Agent": "SparKuechePRO/44.0"},
+        headers={"User-Agent": "SparKuechePRO/45.0"},
         timeout=3,
     )
     if r.status_code == 200 and r.json().get("features"):
@@ -123,7 +123,7 @@ def reverse_address_osm(lat: float, lon: float, fallback_plz: str, fallback_city
   return ""
 
 @st.cache_data(ttl=86400)
-def get_osm_supermarkets_v44(postleitzahl: str, radius_km: int = 3):
+def get_osm_supermarkets_v45(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   stores_found, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
   try:
@@ -145,7 +145,7 @@ def get_osm_supermarkets_v44(postleitzahl: str, radius_km: int = 3):
       f'way["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon}););'
       f'out center tags;'
   )
-  headers = {"User-Agent": "SparKuechePRO_RealOnly/44.0 (zszagyi@gmail.com)"}
+  headers = {"User-Agent": "SparKuechePRO_RealOnly/45.0 (zszagyi@gmail.com)"}
   closed_keys = ("disused:shop", "abandoned:shop", "was:shop", "demolished:shop", "end_date")
   need_reverse = {}
 
@@ -206,10 +206,10 @@ def get_osm_supermarkets_v44(postleitzahl: str, radius_km: int = 3):
   return stores_found, stadt_name
 
 @st.cache_data(ttl=1800)
-def fetch_offers_v44(postleitzahl: str, radius_km: int = 3):
+def fetch_offers_v45(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  real_stores, stadt_name = get_osm_supermarkets_v44(postleitzahl, radius_km)
+  real_stores, stadt_name = get_osm_supermarkets_v45(postleitzahl, radius_km)
   fb = f"{postleitzahl} {stadt_name}".strip()
 
   headers = {
@@ -218,18 +218,13 @@ def fetch_offers_v44(postleitzahl: str, radius_km: int = 3):
       "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2=",
   }
   api_url = f"https://api{d}marktguru{d}de/api/v1/offers/search"
-  suchbegriffe = [
-      "Hähnchen", "Hackfleisch", "Schwein", "Rind", "Fisch",
-      "Kartoffeln", "Pasta", "Reis", "Käse", "Milch",
-      "Sahne", "Gemüse", "Tomaten", "Obst",
-  ]
-  for begriff in suchbegriffe:
+  for begriff in ["Hähnchen", "Hackfleisch", "Kartoffeln", "Pasta", "Käse", "Gemüse", "Sahne", "Tomaten"]:
     try:
       resp = requests.get(
           api_url,
           params={"as": "web", "limit": 8, "offset": 0, "q": begriff, "zipCode": postleitzahl},
           headers=headers,
-          timeout=4,
+          timeout=3,
       )
       if resp.status_code == 200:
         for item in resp.json().get("results", []):
@@ -267,8 +262,12 @@ def fetch_offers_v44(postleitzahl: str, radius_km: int = 3):
     except Exception:
       continue
 
+  if not gefundene and real_stores:
+    for b_key, (lbl, adr) in real_stores.items():
+      gefundene.append(f"{lbl} ({adr}): Aktuelle Wochenangebote vor Ort")
+
   return gefundene[:35]
 
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
-  return fetch_offers_v44(postleitzahl, radius_km)
+  return fetch_offers_v45(postleitzahl, radius_km)
 
