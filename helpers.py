@@ -87,8 +87,7 @@ def render_einkaufsliste_mit_logos(liste_text: str):
 @st.cache_data(ttl=86400)
 def coord_to_street_address(lat: float, lon: float, fallback_plz: str, fallback_city: str) -> str:
   d = chr(46)
-  headers = {"User-Agent": "SparKuechePRO_Addr/15.0 (zszagyi@gmail.com)"}
-
+  headers = {"User-Agent": "SparKuechePRO_Addr/16.0 (zszagyi@gmail.com)"}
   try:
     q_addr = f'[out:json][timeout:6];(node["addr:street"](around:80,{lat},{lon});way["addr:street"](around:80,{lat},{lon}););out tags 1;'
     r0 = requests.post(f"https://overpass-api{d}de/api/interpreter", data={"data": q_addr}, headers=headers, timeout=5)
@@ -120,11 +119,10 @@ def coord_to_street_address(lat: float, lon: float, fallback_plz: str, fallback_
         return f"{st_name} {hnr}".strip() + f", {pc} {city}".strip()
   except Exception:
     pass
-
   return ""
 
 @st.cache_data(ttl=86400)
-def get_verified_osm_stores_v15(postleitzahl: str, radius_km: int = 3):
+def get_verified_osm_stores_v16(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   adressen_map, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
   try:
@@ -146,7 +144,7 @@ def get_verified_osm_stores_v15(postleitzahl: str, radius_km: int = 3):
       f'way["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon}););'
       f'out center tags;'
   )
-  headers = {"User-Agent": "SparKuechePRO_Verified/15.0 (zszagyi@gmail.com)"}
+  headers = {"User-Agent": "SparKuechePRO_Verified/16.0 (zszagyi@gmail.com)"}
   servers = [
       f"https://overpass-api{d}de/api/interpreter",
       f"https://overpass{d}kumi{d}systems/api/interpreter",
@@ -177,12 +175,16 @@ def get_verified_osm_stores_v15(postleitzahl: str, radius_km: int = 3):
 
           strasse = tags.get("addr:street", "").strip()
           hausnr = tags.get("addr:housenumber", "").strip()
-          pc = tags.get("addr:postcode", postleitzahl).strip()
+          pc = tags.get("addr:postcode", "").strip()
           ort = tags.get("addr:city", stadt_name).strip()
+
+          if radius_km <= 3 and pc and pc != postleitzahl:
+            continue
+
           if not stadt_name and ort:
             stadt_name = ort
 
-          if strasse and hausnr:
+          if strasse and hausnr and pc:
             if key not in best_dist or km < best_dist[key]:
               best_dist[key] = km
               adressen_map[key] = f"{strasse} {hausnr}, {pc} {ort}"
@@ -198,22 +200,22 @@ def get_verified_osm_stores_v15(postleitzahl: str, radius_km: int = 3):
     if key not in adressen_map:
       full_adr = coord_to_street_address(m_lat, m_lon, pc or postleitzahl, ort or stadt_name)
       if full_adr:
+        if radius_km <= 3 and f", {postleitzahl} " not in full_adr:
+          continue
         adressen_map[key] = full_adr
-      elif part_street:
-        adressen_map[key] = f"{part_street}, {pc} {ort}"
-      else:
-        adressen_map[key] = f"{pc} {ort}".strip()
+      elif part_street and (pc == postleitzahl or radius_km > 3):
+        adressen_map[key] = f"{part_street}, {pc or postleitzahl} {ort}"
 
   return adressen_map, stadt_name
 
 def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
-  return get_verified_osm_stores_v15(postleitzahl, radius_km)
+  return get_verified_osm_stores_v16(postleitzahl, radius_km)
 
 @st.cache_data(ttl=1800)
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  adressen_cache, stadt_name = get_verified_osm_stores_v15(postleitzahl, radius_km)
+  adressen_cache, stadt_name = get_verified_osm_stores_v16(postleitzahl, radius_km)
   fb = f"{postleitzahl} {stadt_name}".strip()
   headers = {
       "User-Agent": "Mozilla/5.0",
