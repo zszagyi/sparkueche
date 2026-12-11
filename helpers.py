@@ -98,7 +98,7 @@ def rev_coord(lat, lon, plz, city):
         r = requests.get(
             f"https://photon{d}komoot{d}io/reverse",
             params={"lat": lat, "lon": lon, "lang": "de"},
-            headers={"User-Agent": "SparKuechePRO/62"},
+            headers={"User-Agent": "SparKuechePRO/63"},
             timeout=3,
         )
         if r.status_code == 200 and r.json().get("features"):
@@ -111,13 +111,11 @@ def rev_coord(lat, lon, plz, city):
     except Exception:
         pass
     return f"{plz} {city}".strip()
-
-
 @st.cache_data(ttl=86400)
-def step1_get_real_stores(plz: str, radius_km: int = 3):
+def step1_get_real_stores_v63(plz: str, radius_km: int = 3):
     d = chr(46)
     stores, best_d, city, lat, lon, pending = {}, {}, "", None, None, {}
-    hdrs = {"User-Agent": "SparKuechePRO/62 (zszagyi@gmail.com)"}
+    hdrs = {"User-Agent": "SparKuechePRO/63 (zszagyi@gmail.com)"}
     try:
         zr = requests.get(f"https://api{d}zippopotam{d}us/de/{plz}", timeout=4)
         if zr.status_code == 200 and zr.json().get("places"):
@@ -193,12 +191,10 @@ def step1_get_real_stores(plz: str, radius_km: int = 3):
 
 
 @st.cache_data(ttl=1800)
-def step2_attach_offers(plz: str, radius_km: int = 3):
+def step2_attach_offers_v63(plz: str, radius_km: int = 3):
     d = chr(46)
-    real_stores, city = step1_get_real_stores(plz, radius_km)
-    if not real_stores:
-        return []
-
+    real_stores, city = step1_get_real_stores_v63(plz, radius_km)
+    fb = f"{plz} {city}".strip()
     offers_by_store = {k: [] for k in real_stores}
     hdrs = {
         "User-Agent": "Mozilla/5.0",
@@ -229,6 +225,17 @@ def step2_attach_offers(plz: str, radius_km: int = 3):
                 for it in r.json().get("results", []):
                     laden = it.get("advertisers", [{}])[0].get("name", "").strip()
                     bk = normalize_brand(laden)
+                    if bk not in SUPERMARKET_KEYS:
+                        continue
+                    if not real_stores:
+                        br = it.get("nearestBranch") or it.get("branch") or it.get("store") or {}
+                        if isinstance(br, dict) and br.get("street"):
+                            dist_m = br.get("distance")
+                            if dist_m is not None and (float(dist_m) / 1000.0) > radius_km:
+                                continue
+                            adr_b = f"{br.get('street', '')} {br.get('houseNumber', '')}".strip() + f", {br.get('zipCode') or plz} {br.get('city') or city}".strip()
+                            offers_by_store.setdefault(bk, [])
+                            real_stores[bk] = (laden, adr_b)
                     if bk in offers_by_store and it.get("price", 0) > 0:
                         p_str = f"{it['price']:.2f}".replace(".", ",")
                         prod_txt = f"{it.get('product', {}).get('name', q)} – {p_str} €"
@@ -239,13 +246,14 @@ def step2_attach_offers(plz: str, radius_km: int = 3):
 
     result = []
     for bk, (lbl, adr) in real_stores.items():
-        if offers_by_store[bk]:
+        if offers_by_store.get(bk):
             for item_txt in offers_by_store[bk]:
                 result.append(f"{lbl} ({adr}): {item_txt}")
         else:
             result.append(f"{lbl} ({adr}): Aktuelle Wochenangebote vor Ort")
-    return result
+    return result or [f"Supermärkte in {fb} (Umkreis {radius_km} km)"]
 
 
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
-    return step2_attach_offers(postleitzahl, radius_km)
+    return step2_attach_offers_v63(postleitzahl, radius_km)
+
