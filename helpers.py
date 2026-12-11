@@ -52,11 +52,23 @@ def render_einkaufsliste_mit_logos(liste_text):
       html_out += f'<div style="padding-left:6px; font-size:14px; color:#333; margin-bottom:3px;">{line.replace("**", "")}</div>'
   st.html(html_out + "</div>")
 
-@st.cache_data(ttl=86400)
-def get_verified_stores_v59(plz: str, radius_km: int = 3):
+def rev_coord(lat, lon, plz, city):
   d = chr(46)
-  stores, best_d, city, lat, lon = {}, {}, "", None, None
-  hdrs = {"User-Agent": "SparKuechePRO/59 (zszagyi@gmail.com)"}
+  try:
+    r = requests.get(f"https://photon{d}komoot{d}io/reverse", params={"lat": lat, "lon": lon, "lang": "de"}, headers={"User-Agent": "SparKuechePRO/60"}, timeout=3)
+    if r.status_code == 200 and r.json().get("features"):
+      p = r.json()["features"][0].get("properties", {})
+      if p.get("street"):
+        return f"{p['street']} {p.get('housenumber', '')}".strip() + f", {p.get('postcode') or plz} {p.get('city') or p.get('town') or city}".strip()
+  except Exception:
+    pass
+  return f"{plz} {city}".strip()
+
+@st.cache_data(ttl=86400)
+def get_verified_stores_v60(plz: str, radius_km: int = 3):
+  d = chr(46)
+  stores, best_d, city, lat, lon, pending = {}, {}, "", None, None, {}
+  hdrs = {"User-Agent": "SparKuechePRO/60 (zszagyi@gmail.com)"}
   try:
     zr = requests.get(f"https://api{d}zippopotam{d}us/de/{plz}", timeout=4)
     if zr.status_code == 200 and zr.json().get("places"):
@@ -65,10 +77,10 @@ def get_verified_stores_v59(plz: str, radius_km: int = 3):
   except Exception:
     pass
   if lat is not None:
-    q = f'[out:json][timeout:8];(node["shop"~"supermarket|discount|department_store|hypermarket"](around:{int(radius_km*1000)},{lat},{lon});way["shop"~"supermarket|discount|department_store|hypermarket"](around:{int(radius_km*1000)},{lat},{lon}););out center tags;'
+    q = f'[out:json][timeout:10];(node["shop"~"supermarket|discount|department_store|hypermarket"](around:{int(radius_km*1000)},{lat},{lon});way["shop"~"supermarket|discount|department_store|hypermarket"](around:{int(radius_km*1000)},{lat},{lon}););out center tags;'
     for op in [f"https://overpass-api{d}de/api/interpreter", f"https://overpass{d}kumi{d}systems/api/interpreter"]:
       try:
-        resp = requests.post(op, data={"data": q}, headers=hdrs, timeout=6)
+        resp = requests.post(op, data={"data": q}, headers=hdrs, timeout=8)
         if resp.status_code == 200:
           for el in resp.json().get("elements", []):
             t = el.get("tags", {})
@@ -79,20 +91,28 @@ def get_verified_stores_v59(plz: str, radius_km: int = 3):
             elat, elon = el.get("lat") or el.get("center", {}).get("lat"), el.get("lon") or el.get("center", {}).get("lon")
             if k in SUPERMARKET_KEYS and elat and elon:
               km = calc_km(lat, lon, float(elat), float(elon))
-              if km <= radius_km and t.get("addr:street") and (k not in best_d or km < best_d[k]):
-                best_d[k] = km
-                stores[k] = ((t.get("brand") or t.get("name") or rn).strip(), f"{t['addr:street']} {t.get('addr:housenumber', '')}".strip() + f", {t.get('addr:postcode', plz)} {t.get('addr:city', city)}".strip())
-          if stores:
+              if km <= radius_km:
+                lbl = (t.get("brand") or t.get("name") or rn).strip()
+                if t.get("addr:street"):
+                  if k not in best_d or km < best_d[k]:
+                    best_d[k] = km
+                    stores[k] = (lbl, f"{t['addr:street']} {t.get('addr:housenumber', '')}".strip() + f", {t.get('addr:postcode', plz)} {t.get('addr:city', city)}".strip())
+                elif k not in pending or km < pending[k][0]:
+                  pending[k] = (km, lbl, float(elat), float(elon), t.get("addr:postcode", plz), t.get("addr:city", city))
+          if stores or pending:
             break
       except Exception:
         continue
+  for k, (km, lbl, elat, elon, pc, ct) in pending.items():
+    if k not in stores:
+      stores[k] = (lbl, rev_coord(elat, elon, pc, ct))
   if not stores:
     try:
       client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
       models = sorted([m.name.replace("models/", "") for m in client.models.list() if "flash" in m.name and not any(x in m.name for x in ["image", "audio", "tts", "embedding", "2.0", "1.5"])], reverse=True)[:2] + ["gemini-2.5-flash"]
       for mn in dict.fromkeys(models):
         try:
-          resp = client.models.generate_content(model=mn, contents=f'Liste nur aktuell geöffnete Supermärkte (REWE, Lidl, ALDI, Kaufland, EDEKA, Marktkauf, PENNY, Netto, NORMA, Globus, HIT) im Umkreis {radius_km} km um PLZ {plz} {city} auf. Keine geschlossenen Filialen! JSON: {{"Marke": "Straße Nr, PLZ Ort"}}')
+          resp = client.models.generate_content(model=mn, contents=f'Liste alle aktuell geöffneten Supermärkte (REWE, Lidl, ALDI, Kaufland, EDEKA, Marktkauf, PENNY, Netto, NORMA, Globus, HIT) im Umkreis von {radius_km} km um PLZ {plz} {city} auf. Keine geschlossenen Filialen! JSON: {{"Marke": "Straße Nr, PLZ Ort"}}')
           m = re.search(r"\{.*\}", resp.text or "", re.DOTALL)
           if m:
             for k, v in json.loads(m.group(0)).items():
@@ -111,7 +131,7 @@ def get_verified_stores_v59(plz: str, radius_km: int = 3):
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   out = []
-  stores, city = get_verified_stores_v59(postleitzahl, radius_km)
+  stores, city = get_verified_stores_v60(postleitzahl, radius_km)
   fb = f"{postleitzahl} {city}".strip()
   hdrs = {"User-Agent": "Mozilla/5.0", "x-clientkey": "WU/RH+PMG2xDYzrNJghhzw==", "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2="}
   for q in ["Hähnchen", "Hackfleisch", "Kartoffeln", "Pasta", "Käse", "Gemüse", "Sahne", "Tomaten"]:
@@ -138,4 +158,5 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
     if bk not in vorh:
       out.append(f"{lbl} ({adr}): Aktuelle Wochenangebote vor Ort")
   return out[:35] or [f"REWE ({fb}): Aktuelle Wochenangebote", f"Lidl ({fb}): Aktuelle Wochenangebote", f"ALDI ({fb}): Aktuelle Wochenangebote", f"Netto ({fb}): Aktuelle Wochenangebote"]
+
 
