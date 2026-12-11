@@ -101,7 +101,7 @@ def render_einkaufsliste_mit_logos(liste_text: str):
       )
   st.html(html_out + "</div>")
 @st.cache_data(ttl=86400)
-def get_strict_verified_stores_v47(postleitzahl: str, radius_km: int = 3):
+def get_strict_verified_stores_v48(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   stores_found, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
   try:
@@ -123,7 +123,7 @@ def get_strict_verified_stores_v47(postleitzahl: str, radius_km: int = 3):
       f'way["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon}););'
       f'out center tags;'
   )
-  headers = {"User-Agent": "SparKuechePRO_Strict/47.0 (zszagyi@gmail.com)"}
+  headers = {"User-Agent": "SparKuechePRO_Strict/48.0 (zszagyi@gmail.com)"}
   closed_keys = ("disused:shop", "abandoned:shop", "was:shop", "demolished:shop", "end_date")
   need_reverse = {}
 
@@ -154,8 +154,14 @@ def get_strict_verified_stores_v47(postleitzahl: str, radius_km: int = 3):
 
           strasse = tags.get("addr:street", "").strip()
           hausnr = tags.get("addr:housenumber", "").strip()
-          pc = tags.get("addr:postcode", postleitzahl).strip()
+          pc = tags.get("addr:postcode", "").strip()
           ort = tags.get("addr:city", stadt_name).strip()
+
+          if pc and pc != postleitzahl and radius_km <= 3:
+            continue
+
+          if not pc:
+            pc = postleitzahl
           if not stadt_name and ort:
             stadt_name = ort
 
@@ -185,6 +191,8 @@ def get_strict_verified_stores_v47(postleitzahl: str, radius_km: int = 3):
           hnr = (p.get("housenumber") or "").strip()
           p_c = (p.get("postcode") or pc).strip()
           c_t = (p.get("city") or p.get("town") or ort).strip()
+          if p_c != postleitzahl and radius_km <= 3:
+            continue
           if st_n:
             stores_found[key] = (r_name, f"{st_n} {hnr}".strip() + f", {p_c} {c_t}".strip())
             continue
@@ -199,7 +207,10 @@ def get_strict_verified_stores_v47(postleitzahl: str, radius_km: int = 3):
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  real_stores, stadt_name = get_strict_verified_stores_v47(postleitzahl, radius_km)
+  real_stores, stadt_name = get_strict_verified_stores_v48(postleitzahl, radius_km)
+
+  if not real_stores:
+    return []
 
   headers = {
       "User-Agent": "Mozilla/5.0",
@@ -222,28 +233,11 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
           beschr = item.get("description", "")
           preis = item.get("price", 0.0)
           b_key = normalize_brand(laden)
-          if b_key not in SUPERMARKET_KEYS:
+
+          if b_key not in real_stores:
             continue
 
-          verified_adr = ""
-          br = item.get("nearestBranch") or item.get("branch") or item.get("store") or {}
-          if isinstance(br, dict) and (br.get("street") or br.get("address")):
-            dist_m = br.get("distance")
-            if dist_m is not None and (float(dist_m) / 1000.0) > radius_km:
-              continue
-            st_p = (br.get("street") or br.get("address") or "").strip()
-            hn_p = str(br.get("houseNumber") or "").strip()
-            pc_p = str(br.get("zipCode") or postleitzahl).strip()
-            ct_p = (br.get("city") or stadt_name).strip()
-            if st_p:
-              verified_adr = f"{st_p} {hn_p}".strip() + f", {pc_p} {ct_p}".strip()
-              real_stores[b_key] = (laden, verified_adr)
-
-          if not verified_adr and b_key in real_stores:
-            verified_adr = real_stores[b_key][1]
-
-          if not verified_adr:
-            continue
+          verified_adr = real_stores[b_key][1]
 
           if preis and preis > 0:
             p_str = f"{preis:.2f}".replace(".", ",")
@@ -253,7 +247,7 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
     except Exception:
       continue
 
-  if not gefundene and real_stores:
+  if not gefundene:
     for b_key, (lbl, adr) in real_stores.items():
       gefundene.append(f"{lbl} ({adr}): Aktuelle Wochenangebote vor Ort")
 
