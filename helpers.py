@@ -101,31 +101,32 @@ def render_einkaufsliste_mit_logos(liste_text: str):
       )
   st.html(html_out + "</div>")
 @st.cache_data(ttl=86400)
-def get_strict_verified_stores_v49(postleitzahl: str, radius_km: int = 3):
+def get_strict_verified_stores_v51(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   stores_found, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
-  headers = {"User-Agent": "SparKuechePRO_Strict/49.0 (zszagyi@gmail.com)"}
+  headers = {"User-Agent": "SparKuechePRO_Live/51.0 (zszagyi@gmail.com)"}
 
   try:
-    nr = requests.get(
-        f"https://nominatim{d}openstreetmap{d}org/search",
-        params={"postalcode": postleitzahl, "country": "Germany", "format": "json", "limit": 1},
-        headers=headers,
-        timeout=5,
-    )
-    if nr.status_code == 200 and nr.json():
-      lat, lon = float(nr.json()[0]["lat"]), float(nr.json()[0]["lon"])
-      stadt_name = nr.json()[0].get("display_name", "").split(",")[0].strip()
+    zr = requests.get(f"https://api{d}zippopotam{d}us/de/{postleitzahl}", timeout=4)
+    if zr.status_code == 200 and zr.json().get("places"):
+      p0 = zr.json()["places"][0]
+      lat, lon = float(p0["latitude"]), float(p0["longitude"])
+      stadt_name = p0.get("place name", "")
   except Exception:
     pass
 
   if lat is None:
     try:
-      zr = requests.get(f"https://api{d}zippopotam{d}us/de/{postleitzahl}", timeout=4)
-      if zr.status_code == 200 and zr.json().get("places"):
-        p0 = zr.json()["places"][0]
-        lat, lon = float(p0["latitude"]), float(p0["longitude"])
-        stadt_name = p0.get("place name", "")
+      pr0 = requests.get(
+          f"https://photon{d}komoot{d}io/api",
+          params={"q": f"{postleitzahl} Deutschland", "limit": 1, "lang": "de"},
+          headers=headers,
+          timeout=4,
+      )
+      if pr0.status_code == 200 and pr0.json().get("features"):
+        f0 = pr0.json()["features"][0]
+        lon, lat = float(f0["geometry"]["coordinates"][0]), float(f0["geometry"]["coordinates"][1])
+        stadt_name = f0.get("properties", {}).get("city", "")
     except Exception:
       pass
 
@@ -134,7 +135,7 @@ def get_strict_verified_stores_v49(postleitzahl: str, radius_km: int = 3):
 
   rm = int(radius_km * 1000)
   q = (
-      f'[out:json][timeout:14];'
+      f'[out:json][timeout:12];'
       f'(node["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon});'
       f'way["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon}););'
       f'out center tags;'
@@ -148,7 +149,7 @@ def get_strict_verified_stores_v49(postleitzahl: str, radius_km: int = 3):
       f"https://overpass{d}private{d}coffee/api/interpreter",
   ]:
     try:
-      resp = requests.post(op_url, data={"data": q}, headers=headers, timeout=10)
+      resp = requests.post(op_url, data={"data": q}, headers=headers, timeout=9)
       if resp.status_code == 200:
         elements = resp.json().get("elements", [])
         for el in elements:
@@ -171,17 +172,13 @@ def get_strict_verified_stores_v49(postleitzahl: str, radius_km: int = 3):
 
           strasse = tags.get("addr:street", "").strip()
           hausnr = tags.get("addr:housenumber", "").strip()
-          pc = tags.get("addr:postcode", "").strip()
+          pc = tags.get("addr:postcode", postleitzahl).strip()
           ort = tags.get("addr:city", stadt_name).strip()
-
-          if pc and pc != postleitzahl and radius_km <= 3:
-            continue
-
           if not stadt_name and ort:
             stadt_name = ort
 
           disp_name = (tags.get("brand") or tags.get("name") or raw_name).strip()
-          if strasse and hausnr and pc:
+          if strasse and hausnr:
             if key not in best_dist or km < best_dist[key]:
               best_dist[key] = km
               stores_found[key] = (disp_name, f"{strasse} {hausnr}, {pc} {ort}")
@@ -207,15 +204,15 @@ def get_strict_verified_stores_v49(postleitzahl: str, radius_km: int = 3):
           hnr = (p.get("housenumber") or "").strip()
           p_c = (p.get("postcode") or pc).strip()
           c_t = (p.get("city") or p.get("town") or ort).strip()
-          if p_c and p_c != postleitzahl and radius_km <= 3:
-            continue
-          if st_n and p_c:
+          if st_n:
             stores_found[key] = (r_name, f"{st_n} {hnr}".strip() + f", {p_c} {c_t}".strip())
             continue
       except Exception:
         pass
-      if part_st and pc:
+      if part_st:
         stores_found[key] = (r_name, f"{part_st}, {pc} {ort}".strip())
+      else:
+        stores_found[key] = (r_name, f"{pc} {ort}".strip())
 
   return stores_found, stadt_name
 
@@ -223,10 +220,8 @@ def get_strict_verified_stores_v49(postleitzahl: str, radius_km: int = 3):
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  real_stores, stadt_name = get_strict_verified_stores_v49(postleitzahl, radius_km)
-
-  if not real_stores:
-    return []
+  real_stores, stadt_name = get_strict_verified_stores_v51(postleitzahl, radius_km)
+  fb = f"{postleitzahl} {stadt_name}".strip()
 
   headers = {
       "User-Agent": "Mozilla/5.0",
@@ -250,10 +245,12 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
           preis = item.get("price", 0.0)
           b_key = normalize_brand(laden)
 
-          if b_key not in real_stores:
+          if b_key not in SUPERMARKET_KEYS:
+            continue
+          if real_stores and b_key not in real_stores:
             continue
 
-          verified_adr = real_stores[b_key][1]
+          verified_adr = real_stores[b_key][1] if b_key in real_stores else fb
 
           if preis and preis > 0:
             p_str = f"{preis:.2f}".replace(".", ",")
@@ -263,7 +260,7 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
     except Exception:
       continue
 
-  if not gefundene:
+  if not gefundene and real_stores:
     for b_key, (lbl, adr) in real_stores.items():
       gefundene.append(f"{lbl} ({adr}): Aktuelle Wochenangebote vor Ort")
 
