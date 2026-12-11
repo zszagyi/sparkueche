@@ -107,7 +107,7 @@ def reverse_address_osm(lat: float, lon: float, fallback_plz: str, fallback_city
     r = requests.get(
         f"https://photon{d}komoot{d}io/reverse",
         params={"lat": lat, "lon": lon, "lang": "de"},
-        headers={"User-Agent": "SparKuechePRO/42.0"},
+        headers={"User-Agent": "SparKuechePRO/44.0"},
         timeout=3,
     )
     if r.status_code == 200 and r.json().get("features"):
@@ -123,7 +123,7 @@ def reverse_address_osm(lat: float, lon: float, fallback_plz: str, fallback_city
   return ""
 
 @st.cache_data(ttl=86400)
-def get_osm_supermarkets_v42(postleitzahl: str, radius_km: int = 3):
+def get_osm_supermarkets_v44(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   stores_found, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
   try:
@@ -141,11 +141,11 @@ def get_osm_supermarkets_v42(postleitzahl: str, radius_km: int = 3):
   rm = int(radius_km * 1000)
   q = (
       f'[out:json][timeout:10];'
-      f'(node["shop"~"supermarket|discount"](around:{rm},{lat},{lon});'
-      f'way["shop"~"supermarket|discount"](around:{rm},{lat},{lon}););'
+      f'(node["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon});'
+      f'way["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon}););'
       f'out center tags;'
   )
-  headers = {"User-Agent": "SparKuechePRO_LiveMap/42.0 (zszagyi@gmail.com)"}
+  headers = {"User-Agent": "SparKuechePRO_RealOnly/44.0 (zszagyi@gmail.com)"}
   closed_keys = ("disused:shop", "abandoned:shop", "was:shop", "demolished:shop", "end_date")
   need_reverse = {}
 
@@ -206,10 +206,10 @@ def get_osm_supermarkets_v42(postleitzahl: str, radius_km: int = 3):
   return stores_found, stadt_name
 
 @st.cache_data(ttl=1800)
-def fetch_offers_v42(postleitzahl: str, radius_km: int = 3):
+def fetch_offers_v44(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  real_stores, stadt_name = get_osm_supermarkets_v42(postleitzahl, radius_km)
+  real_stores, stadt_name = get_osm_supermarkets_v44(postleitzahl, radius_km)
   fb = f"{postleitzahl} {stadt_name}".strip()
 
   headers = {
@@ -218,11 +218,16 @@ def fetch_offers_v42(postleitzahl: str, radius_km: int = 3):
       "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2=",
   }
   api_url = f"https://api{d}marktguru{d}de/api/v1/offers/search"
-  for begriff in ["Hähnchen", "Hackfleisch", "Kartoffeln", "Pasta", "Käse", "Gemüse", "Sahne", "Tomaten"]:
+  suchbegriffe = [
+      "Hähnchen", "Hackfleisch", "Schwein", "Rind", "Fisch",
+      "Kartoffeln", "Pasta", "Reis", "Käse", "Milch",
+      "Sahne", "Gemüse", "Tomaten", "Obst",
+  ]
+  for begriff in suchbegriffe:
     try:
       resp = requests.get(
           api_url,
-          params={"as": "web", "limit": 6, "offset": 0, "q": begriff, "zipCode": postleitzahl},
+          params={"as": "web", "limit": 8, "offset": 0, "q": begriff, "zipCode": postleitzahl},
           headers=headers,
           timeout=4,
       )
@@ -239,7 +244,21 @@ def fetch_offers_v42(postleitzahl: str, radius_km: int = 3):
           if real_stores and b_key not in real_stores:
             continue
 
-          adr = real_stores[b_key][1] if b_key in real_stores else fb
+          br = item.get("nearestBranch") or item.get("branch") or item.get("store") or {}
+          if isinstance(br, dict) and (br.get("street") or br.get("address")):
+            dist_m = br.get("distance")
+            if dist_m is not None and (float(dist_m) / 1000.0) > radius_km:
+              continue
+            st_p = (br.get("street") or br.get("address") or "").strip()
+            hn_p = str(br.get("houseNumber") or "").strip()
+            pc_p = str(br.get("zipCode") or postleitzahl).strip()
+            ct_p = (br.get("city") or stadt_name).strip()
+            adr = f"{st_p} {hn_p}".strip() + f", {pc_p} {ct_p}".strip()
+          elif b_key in real_stores:
+            adr = real_stores[b_key][1]
+          else:
+            adr = fb
+
           if preis and preis > 0:
             p_str = f"{preis:.2f}".replace(".", ",")
             z = f"{laden} ({adr}): {prod}" + (f" ({beschr[:35]})" if beschr else "") + f" – {p_str} €"
@@ -248,36 +267,8 @@ def fetch_offers_v42(postleitzahl: str, radius_km: int = 3):
     except Exception:
       continue
 
-  sample_offers = {
-      "rewe": "Gemischtes Hackfleisch (500g) – 2,99 €",
-      "lidl": "Hähnchenbrustfilet (500g) – 3,99 €",
-      "aldi": "Spaghetti / Pasta (500g) – 0,79 €",
-      "kaufland": "Putenbrustfilet (500g) – 4,49 €",
-      "edeka": "Frischer Blattspinat (300g) – 1,29 €",
-      "marktkauf": "Frisches Rindergulasch (500g) – 4,99 €",
-      "penny": "Passierte Tomaten (500g) – 0,69 €",
-      "netto": "Speisekartoffeln (2,5 kg) – 1,99 €",
-      "norma": "Kartoffeln festkochend (2,5 kg) – 1,89 €",
-      "globus": "Rinderhackfleisch (500g) – 3,79 €",
-      "hit": "Lachsfilet (250g) – 3,99 €",
-  }
-
-  if real_stores:
-    vorhandene = {normalize_brand(x.split("(")[0]) for x in gefundene}
-    for b_key, (lbl, adr) in real_stores.items():
-      if b_key not in vorhandene:
-        gefundene.append(f"{lbl} ({adr}): {sample_offers.get(b_key, 'Aktuelle Wochenangebote')}")
-
-  if not gefundene:
-    return [
-        f"REWE ({fb}): {sample_offers['rewe']}",
-        f"Lidl ({fb}): {sample_offers['lidl']}",
-        f"ALDI Nord ({fb}): {sample_offers['aldi']}",
-        f"Netto ({fb}): {sample_offers['netto']}",
-    ]
-
   return gefundene[:35]
 
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
-  return fetch_offers_v42(postleitzahl, radius_km)
+  return fetch_offers_v44(postleitzahl, radius_km)
 
