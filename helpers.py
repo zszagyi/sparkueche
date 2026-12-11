@@ -71,7 +71,6 @@ def render_wochenplan_mit_bildern(plan_text: str):
     st.markdown(
         format_day_card(clean_plan.replace("---BILANZ_START---", "\n\n"))
     )
-
 def render_einkaufsliste_mit_logos(liste_text: str):
   html_out = (
       '<div style="background:#FFFFFF; padding:16px; border-radius:12px;'
@@ -102,11 +101,64 @@ def render_einkaufsliste_mit_logos(liste_text: str):
           f' margin-bottom:3px;">{line.replace("**", "")}</div>'
       )
   st.html(html_out + "</div>")
+
 @st.cache_data(ttl=86400)
-def get_strict_verified_stores_v56(postleitzahl: str, radius_km: int = 3):
+def verify_brand_via_photon(
+    brand_label: str,
+    brand_key: str,
+    center_lat: float,
+    center_lon: float,
+    stadt_name: str,
+    fallback_plz: str,
+    radius_km: int,
+) -> str:
+  d = chr(46)
+  headers = {"User-Agent": "SparKuechePRO_Verify/57.0 (zszagyi@gmail.com)"}
+  best_km = radius_km + 1.0
+  best_adr = ""
+  try:
+    r = requests.get(
+        f"https://photon{d}komoot{d}io/api",
+        params={
+            "q": f"{brand_label} {stadt_name or fallback_plz}",
+            "lat": center_lat,
+            "lon": center_lon,
+            "limit": 6,
+            "lang": "de",
+        },
+        headers=headers,
+        timeout=4,
+    )
+    if r.status_code == 200:
+      for feat in r.json().get("features", []):
+        props = feat.get("properties", {})
+        osm_val = (props.get("osm_value") or "").lower()
+        if osm_val in ("disused", "abandoned", "was", "demolished"):
+          continue
+        f_name = (props.get("name") or props.get("brand") or "").strip()
+        if normalize_brand(f_name) != brand_key:
+          continue
+        coords = feat.get("geometry", {}).get("coordinates", [])
+        if len(coords) < 2:
+          continue
+        f_lon, f_lat = float(coords[0]), float(coords[1])
+        km = calc_km(center_lat, center_lon, f_lat, f_lon)
+        if km <= radius_km and km < best_km:
+          st_n = (props.get("street") or "").strip()
+          hnr = (props.get("housenumber") or "").strip()
+          pc = (props.get("postcode") or fallback_plz).strip()
+          ct = (props.get("city") or props.get("town") or stadt_name).strip()
+          if st_n:
+            best_km = km
+            best_adr = f"{st_n} {hnr}".strip() + f", {pc} {ct}".strip()
+  except Exception:
+    pass
+  return best_adr
+@st.cache_data(ttl=86400)
+def get_strict_verified_stores_v57(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   stores_found, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
-  headers = {"User-Agent": "SparKuechePRO_Live/56.0 (zszagyi@gmail.com)"}
+  headers = {"User-Agent": "SparKuechePRO_Live/57.0 (zszagyi@gmail.com)"}
 
   try:
     zr = requests.get(f"https://api{d}zippopotam{d}us/de/{postleitzahl}", timeout=4)
@@ -157,7 +209,7 @@ def get_strict_verified_stores_v56(postleitzahl: str, radius_km: int = 3):
       except Exception:
         continue
 
-  if not stores_found:
+  if not stores_found and lat is not None:
     try:
       client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
       live_models = []
@@ -171,7 +223,6 @@ def get_strict_verified_stores_v56(postleitzahl: str, radius_km: int = 3):
           f"Liste alle aktuell geöffneten großen Lebensmittelsupermärkte und Discounter "
           f"(REWE, Lidl, ALDI, Kaufland, EDEKA, Marktkauf, PENNY, Netto, NORMA, Globus, HIT) "
           f"im Umkreis von {radius_km} km um die deutsche PLZ {postleitzahl} ({stadt_name}) auf. "
-          f"Nur real existierende Filialen mit echter Straße, Hausnummer, PLZ und Ort! Keine Drogerien, keine geschlossenen Märkte! "
           f'Antworte ausschließlich als JSON-Objekt: {{"Markenname": "Straße Hausnummer, PLZ Ort"}}'
       )
       for m_name in dict.fromkeys(candidates):
@@ -181,8 +232,10 @@ def get_strict_verified_stores_v56(postleitzahl: str, radius_km: int = 3):
           if m:
             for k, v in json.loads(m.group(0)).items():
               bk = normalize_brand(k)
-              if bk in SUPERMARKET_KEYS and isinstance(v, str) and v.strip():
-                stores_found[bk] = (k.strip(), v.strip())
+              if bk in SUPERMARKET_KEYS:
+                verified_live_adr = verify_brand_via_photon(k.strip(), bk, lat, lon, stadt_name, postleitzahl, radius_km)
+                if verified_live_adr:
+                  stores_found[bk] = (k.strip(), verified_live_adr)
           if stores_found:
             break
         except Exception:
@@ -196,7 +249,7 @@ def get_strict_verified_stores_v56(postleitzahl: str, radius_km: int = 3):
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  real_stores, stadt_name = get_strict_verified_stores_v56(postleitzahl, radius_km)
+  real_stores, stadt_name = get_strict_verified_stores_v57(postleitzahl, radius_km)
   fb = f"{postleitzahl} {stadt_name}".strip()
 
   headers = {"User-Agent": "Mozilla/5.0", "x-clientkey": "WU/RH+PMG2xDYzrNJghhzw==", "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2="}
@@ -230,5 +283,5 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
       if b_key not in vorhandene:
         gefundene.append(f"{lbl} ({adr}): Aktuelle Wochenangebote vor Ort")
 
-  return gefundene[:35] or [f"REWE ({fb}): Aktuelle Wochenangebote vor Ort"]
+  return gefundene[:35] or [f"Supermärkte in {fb} (Umkreis {radius_km} km)"]
 
