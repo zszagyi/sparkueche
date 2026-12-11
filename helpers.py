@@ -98,7 +98,7 @@ def render_einkaufsliste_mit_logos(liste_text: str):
             )
     st.html(html_out + "</div>")
 @st.cache_data(ttl=86400)
-def get_verified_osm_stores_v20(postleitzahl: str, radius_km: int = 3):
+def get_verified_osm_stores_v21(postleitzahl: str, radius_km: int = 3):
     d = chr(46)
     osm_map, labels_map, best_dist, stadt_name, lat, lon = {}, {}, {}, "", None, None
     try:
@@ -115,15 +115,20 @@ def get_verified_osm_stores_v20(postleitzahl: str, radius_km: int = 3):
 
     rm = int(radius_km * 1000)
     q = (
-        f'[out:json][timeout:10];'
+        f'[out:json][timeout:25];'
         f'(node["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon});'
         f'way["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon}););'
         f'out center tags;'
     )
-    headers = {"User-Agent": "SparKuechePRO_Verified/20.0 (zszagyi@gmail.com)"}
-    for op_url in [f"https://overpass-api{d}de/api/interpreter", f"https://overpass{d}kumi{d}systems/api/interpreter"]:
+    headers = {"User-Agent": "SparKuechePRO_Verified/21.0 (zszagyi@gmail.com)"}
+    servers = [
+        f"https://overpass-api{d}de/api/interpreter",
+        f"https://overpass{d}kumi{d}systems/api/interpreter",
+        f"https://overpass{d}private{d}coffee/api/interpreter",
+    ]
+    for op_url in servers:
         try:
-            resp = requests.post(op_url, data={"data": q}, headers=headers, timeout=8)
+            resp = requests.post(op_url, data={"data": q}, headers=headers, timeout=18)
             if resp.status_code == 200:
                 for el in resp.json().get("elements", []):
                     tags = el.get("tags", {})
@@ -157,14 +162,14 @@ def get_verified_osm_stores_v20(postleitzahl: str, radius_km: int = 3):
     return osm_map, labels_map, stadt_name
 
 def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
-    adr, _, stadt = get_verified_osm_stores_v20(postleitzahl, radius_km)
+    adr, _, stadt = get_verified_osm_stores_v21(postleitzahl, radius_km)
     return adr, stadt
 
 @st.cache_data(ttl=1800)
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
     d = chr(46)
     gefundene = []
-    osm_stores, labels_cache, stadt_name = get_verified_osm_stores_v20(postleitzahl, radius_km)
+    osm_stores, labels_cache, stadt_name = get_verified_osm_stores_v21(postleitzahl, radius_km)
     branch_cache = dict(osm_stores)
     fb = f"{postleitzahl} {stadt_name}".strip()
     headers = {
