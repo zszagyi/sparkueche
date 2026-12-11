@@ -10,6 +10,20 @@ from helpers_extra import (
 import requests
 import streamlit as st
 
+SUPERMARKET_KEYS = {
+    "rewe",
+    "lidl",
+    "aldi",
+    "kaufland",
+    "edeka",
+    "marktkauf",
+    "penny",
+    "netto",
+    "norma",
+    "globus",
+    "hit",
+}
+
 def calc_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
   r = 6371.0
   p1, p2 = math.radians(lat1), math.radians(lat2)
@@ -85,29 +99,14 @@ def render_einkaufsliste_mit_logos(liste_text: str):
       )
   st.html(html_out + "</div>")
 @st.cache_data(ttl=86400)
-def coord_to_street_address(lat: float, lon: float, fallback_plz: str, fallback_city: str) -> str:
+def coord_to_street_address_v17(lat: float, lon: float, fallback_plz: str, fallback_city: str) -> str:
   d = chr(46)
-  headers = {"User-Agent": "SparKuechePRO_Addr/16.0 (zszagyi@gmail.com)"}
-  try:
-    q_addr = f'[out:json][timeout:6];(node["addr:street"](around:80,{lat},{lon});way["addr:street"](around:80,{lat},{lon}););out tags 1;'
-    r0 = requests.post(f"https://overpass-api{d}de/api/interpreter", data={"data": q_addr}, headers=headers, timeout=5)
-    if r0.status_code == 200 and r0.json().get("elements"):
-      t = r0.json()["elements"][0].get("tags", {})
-      st_n = t.get("addr:street", "").strip()
-      hnr = t.get("addr:housenumber", "").strip()
-      pc = t.get("addr:postcode", fallback_plz).strip()
-      ct = t.get("addr:city", fallback_city).strip()
-      if st_n:
-        return f"{st_n} {hnr}".strip() + f", {pc} {ct}".strip()
-  except Exception:
-    pass
-
   try:
     r = requests.get(
         f"https://photon{d}komoot{d}io/reverse",
         params={"lat": lat, "lon": lon, "lang": "de"},
-        headers=headers,
-        timeout=4,
+        headers={"User-Agent": "SparKuechePRO/17.0"},
+        timeout=3,
     )
     if r.status_code == 200 and r.json().get("features"):
       p = r.json()["features"][0].get("properties", {})
@@ -122,9 +121,9 @@ def coord_to_street_address(lat: float, lon: float, fallback_plz: str, fallback_
   return ""
 
 @st.cache_data(ttl=86400)
-def get_verified_osm_stores_v16(postleitzahl: str, radius_km: int = 3):
+def get_verified_osm_stores_v17(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
-  adressen_map, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
+  adressen_map, labels_map, best_dist, stadt_name, lat, lon = {}, {}, {}, "", None, None
   try:
     zr = requests.get(f"https://api{d}zippopotam{d}us/de/{postleitzahl}", timeout=4)
     if zr.status_code == 200 and zr.json().get("places"):
@@ -135,7 +134,7 @@ def get_verified_osm_stores_v16(postleitzahl: str, radius_km: int = 3):
     pass
 
   if lat is None:
-    return adressen_map, stadt_name
+    return adressen_map, labels_map, stadt_name
 
   rm = int(radius_km * 1000)
   q = (
@@ -144,7 +143,7 @@ def get_verified_osm_stores_v16(postleitzahl: str, radius_km: int = 3):
       f'way["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon}););'
       f'out center tags;'
   )
-  headers = {"User-Agent": "SparKuechePRO_Verified/16.0 (zszagyi@gmail.com)"}
+  headers = {"User-Agent": "SparKuechePRO_Verified/17.0 (zszagyi@gmail.com)"}
   servers = [
       f"https://overpass-api{d}de/api/interpreter",
       f"https://overpass{d}kumi{d}systems/api/interpreter",
@@ -161,13 +160,17 @@ def get_verified_osm_stores_v16(postleitzahl: str, radius_km: int = 3):
           tags = el.get("tags", {})
           if tags.get("disused:shop") or tags.get("abandoned:shop") or tags.get("was:shop"):
             continue
-          raw_name = tags.get("brand") or tags.get("operator") or tags.get("name") or ""
+          raw_name = (tags.get("brand") or tags.get("operator") or tags.get("name") or "").strip()
           if not raw_name:
             continue
           key = normalize_brand(raw_name)
+          if key not in SUPERMARKET_KEYS:
+            key = normalize_brand(tags.get("name", ""))
+          if key not in SUPERMARKET_KEYS:
+            continue
           el_lat = el.get("lat") or el.get("center", {}).get("lat")
           el_lon = el.get("lon") or el.get("center", {}).get("lon")
-          if not (key and el_lat and el_lon):
+          if not (el_lat and el_lon):
             continue
           km = calc_km(lat, lon, float(el_lat), float(el_lon))
           if km > radius_km:
@@ -184,38 +187,44 @@ def get_verified_osm_stores_v16(postleitzahl: str, radius_km: int = 3):
           if not stadt_name and ort:
             stadt_name = ort
 
-          if strasse and hausnr and pc:
+          disp_name = (tags.get("brand") or tags.get("name") or raw_name).strip()
+          use_pc = pc or postleitzahl
+
+          if strasse:
             if key not in best_dist or km < best_dist[key]:
               best_dist[key] = km
-              adressen_map[key] = f"{strasse} {hausnr}, {pc} {ort}"
-          else:
-            if key not in coords_to_resolve or km < coords_to_resolve[key][0]:
-              coords_to_resolve[key] = (km, float(el_lat), float(el_lon), pc, ort, strasse)
+              adressen_map[key] = f"{strasse} {hausnr}".strip() + f", {use_pc} {ort}".strip()
+              labels_map[key] = disp_name
+          elif key not in coords_to_resolve or km < coords_to_resolve[key][0]:
+            coords_to_resolve[key] = (km, disp_name, float(el_lat), float(el_lon), use_pc, ort)
         if elements:
           break
     except Exception:
       continue
 
-  for key, (km, m_lat, m_lon, pc, ort, part_street) in coords_to_resolve.items():
+  for key, (km, disp_name, m_lat, m_lon, pc, ort) in coords_to_resolve.items():
     if key not in adressen_map:
-      full_adr = coord_to_street_address(m_lat, m_lon, pc or postleitzahl, ort or stadt_name)
+      full_adr = coord_to_street_address_v17(m_lat, m_lon, pc, ort or stadt_name)
       if full_adr:
         if radius_km <= 3 and f", {postleitzahl} " not in full_adr:
           continue
         adressen_map[key] = full_adr
-      elif part_street and (pc == postleitzahl or radius_km > 3):
-        adressen_map[key] = f"{part_street}, {pc or postleitzahl} {ort}"
+        labels_map[key] = disp_name
+      else:
+        adressen_map[key] = f"{pc} {ort}".strip()
+        labels_map[key] = disp_name
 
-  return adressen_map, stadt_name
+  return adressen_map, labels_map, stadt_name
 
 def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
-  return get_verified_osm_stores_v16(postleitzahl, radius_km)
+  adr, _, stadt = get_verified_osm_stores_v17(postleitzahl, radius_km)
+  return adr, stadt
 
 @st.cache_data(ttl=1800)
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  adressen_cache, stadt_name = get_verified_osm_stores_v16(postleitzahl, radius_km)
+  adressen_cache, labels_cache, stadt_name = get_verified_osm_stores_v17(postleitzahl, radius_km)
   fb = f"{postleitzahl} {stadt_name}".strip()
   headers = {
       "User-Agent": "Mozilla/5.0",
@@ -238,6 +247,8 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
           beschr = item.get("description", "")
           preis = item.get("price", 0.0)
           b_key = normalize_brand(laden)
+          if b_key not in SUPERMARKET_KEYS:
+            continue
           if adressen_cache and b_key not in adressen_cache:
             continue
           adr = adressen_cache.get(b_key) or fb
@@ -253,7 +264,7 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
     vorh = {normalize_brand(x.split("(")[0]) for x in gefundene}
     for k, adr in adressen_cache.items():
       if k not in vorh:
-        gefundene.append(f"{k.upper()} ({adr}): Aktuelle Wochenangebote vor Ort")
+        gefundene.append(f"{labels_cache.get(k, k.upper())} ({adr}): Aktuelle Wochenangebote vor Ort")
 
   return gefundene[:35] or [f"Lidl ({fb}): Hähnchenbrustfilet (500g) – 3,99 €"]
 
