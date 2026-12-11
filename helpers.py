@@ -84,15 +84,30 @@ def render_einkaufsliste_mit_logos(liste_text: str):
           f' margin-bottom:3px;">{line.replace("**", "")}</div>'
       )
   st.html(html_out + "</div>")
-
 @st.cache_data(ttl=86400)
 def coord_to_street_address(lat: float, lon: float, fallback_plz: str, fallback_city: str) -> str:
   d = chr(46)
+  headers = {"User-Agent": "SparKuechePRO_Addr/15.0 (zszagyi@gmail.com)"}
+
+  try:
+    q_addr = f'[out:json][timeout:6];(node["addr:street"](around:80,{lat},{lon});way["addr:street"](around:80,{lat},{lon}););out tags 1;'
+    r0 = requests.post(f"https://overpass-api{d}de/api/interpreter", data={"data": q_addr}, headers=headers, timeout=5)
+    if r0.status_code == 200 and r0.json().get("elements"):
+      t = r0.json()["elements"][0].get("tags", {})
+      st_n = t.get("addr:street", "").strip()
+      hnr = t.get("addr:housenumber", "").strip()
+      pc = t.get("addr:postcode", fallback_plz).strip()
+      ct = t.get("addr:city", fallback_city).strip()
+      if st_n:
+        return f"{st_n} {hnr}".strip() + f", {pc} {ct}".strip()
+  except Exception:
+    pass
+
   try:
     r = requests.get(
         f"https://photon{d}komoot{d}io/reverse",
         params={"lat": lat, "lon": lon, "lang": "de"},
-        headers={"User-Agent": "SparKuechePRO/14.0"},
+        headers=headers,
         timeout=4,
     )
     if r.status_code == 200 and r.json().get("features"):
@@ -106,27 +121,10 @@ def coord_to_street_address(lat: float, lon: float, fallback_plz: str, fallback_
   except Exception:
     pass
 
-  try:
-    r2 = requests.get(
-        f"https://nominatim{d}openstreetmap{d}org/reverse",
-        params={"lat": lat, "lon": lon, "format": "json", "addressdetails": 1},
-        headers={"User-Agent": "SparKuechePRO_Reverse/14.0 (zszagyi@gmail.com)"},
-        timeout=4,
-    )
-    if r2.status_code == 200:
-      a = r2.json().get("address", {})
-      st_name = (a.get("road") or a.get("pedestrian") or "").strip()
-      hnr = (a.get("house_number") or "").strip()
-      pc = (a.get("postcode") or fallback_plz).strip()
-      city = (a.get("city") or a.get("town") or a.get("village") or a.get("suburb") or fallback_city).strip()
-      if st_name:
-        return f"{st_name} {hnr}".strip() + f", {pc} {city}".strip()
-  except Exception:
-    pass
   return ""
 
 @st.cache_data(ttl=86400)
-def get_verified_osm_stores_v14(postleitzahl: str, radius_km: int = 3):
+def get_verified_osm_stores_v15(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   adressen_map, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
   try:
@@ -144,11 +142,11 @@ def get_verified_osm_stores_v14(postleitzahl: str, radius_km: int = 3):
   rm = int(radius_km * 1000)
   q = (
       f'[out:json][timeout:12];'
-      f'(node["shop"~"supermarket|discount"](around:{rm},{lat},{lon});'
-      f'way["shop"~"supermarket|discount"](around:{rm},{lat},{lon}););'
+      f'(node["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon});'
+      f'way["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon}););'
       f'out center tags;'
   )
-  headers = {"User-Agent": "SparKuechePRO_Verified/14.0 (zszagyi@gmail.com)"}
+  headers = {"User-Agent": "SparKuechePRO_Verified/15.0 (zszagyi@gmail.com)"}
   servers = [
       f"https://overpass-api{d}de/api/interpreter",
       f"https://overpass{d}kumi{d}systems/api/interpreter",
@@ -163,9 +161,9 @@ def get_verified_osm_stores_v14(postleitzahl: str, radius_km: int = 3):
         elements = resp.json().get("elements", [])
         for el in elements:
           tags = el.get("tags", {})
-          if tags.get("disused:shop") or tags.get("abandoned:shop"):
+          if tags.get("disused:shop") or tags.get("abandoned:shop") or tags.get("was:shop"):
             continue
-          raw_name = tags.get("brand") or tags.get("name") or ""
+          raw_name = tags.get("brand") or tags.get("operator") or tags.get("name") or ""
           if not raw_name:
             continue
           key = normalize_brand(raw_name)
@@ -209,13 +207,13 @@ def get_verified_osm_stores_v14(postleitzahl: str, radius_km: int = 3):
   return adressen_map, stadt_name
 
 def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
-  return get_verified_osm_stores_v14(postleitzahl, radius_km)
+  return get_verified_osm_stores_v15(postleitzahl, radius_km)
 
 @st.cache_data(ttl=1800)
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  adressen_cache, stadt_name = get_verified_osm_stores_v14(postleitzahl, radius_km)
+  adressen_cache, stadt_name = get_verified_osm_stores_v15(postleitzahl, radius_km)
   fb = f"{postleitzahl} {stadt_name}".strip()
   headers = {
       "User-Agent": "Mozilla/5.0",
@@ -227,7 +225,7 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
     try:
       resp = requests.get(
           api_url,
-          params={"as": "web", "limit": 3, "offset": 0, "q": begriff, "zipCode": postleitzahl},
+          params={"as": "web", "limit": 5, "offset": 0, "q": begriff, "zipCode": postleitzahl},
           headers=headers,
           timeout=4,
       )
@@ -248,17 +246,12 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
               gefundene.append(z)
     except Exception:
       continue
-  if not gefundene:
-    fallback_items = [
-        ("lidl", "Lidl", "Hähnchenbrustfilet (500g) – 3,99 €"),
-        ("aldi", "ALDI Nord", "Spaghetti / Pasta (500g) – 0,79 €"),
-        ("rewe", "REWE", "Gemischtes Hackfleisch (500g) – 2,99 €"),
-        ("netto", "Netto", "Speisekartoffeln (2,5 kg) – 1,99 €"),
-        ("penny", "PENNY", "Passierte Tomaten (500g) – 0,69 €"),
-    ]
-    out = []
-    for k, name, prod_txt in fallback_items:
-      if not adressen_cache or k in adressen_cache:
-        out.append(f"{name} ({adressen_cache.get(k, fb)}): {prod_txt}")
-    return out or [f"Lidl ({fb}): Hähnchenbrustfilet (500g) – 3,99 €"]
-  return gefundene[:15]
+
+  if adressen_cache:
+    vorh = {normalize_brand(x.split("(")[0]) for x in gefundene}
+    for k, adr in adressen_cache.items():
+      if k not in vorh:
+        gefundene.append(f"{k.upper()} ({adr}): Aktuelle Wochenangebote vor Ort")
+
+  return gefundene[:35] or [f"Lidl ({fb}): Hähnchenbrustfilet (500g) – 3,99 €"]
+
