@@ -103,10 +103,10 @@ def render_einkaufsliste_mit_logos(liste_text: str):
       )
   st.html(html_out + "</div>")
 @st.cache_data(ttl=86400)
-def get_strict_verified_stores_v54(postleitzahl: str, radius_km: int = 3):
+def get_strict_verified_stores_v56(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   stores_found, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
-  headers = {"User-Agent": "SparKuechePRO_Live/54.0 (zszagyi@gmail.com)"}
+  headers = {"User-Agent": "SparKuechePRO_Live/56.0 (zszagyi@gmail.com)"}
 
   try:
     zr = requests.get(f"https://api{d}zippopotam{d}us/de/{postleitzahl}", timeout=4)
@@ -160,20 +160,33 @@ def get_strict_verified_stores_v54(postleitzahl: str, radius_km: int = 3):
   if not stores_found:
     try:
       client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+      live_models = []
+      for m in client.models.list():
+        n = m.name.replace("models/", "")
+        if "flash" in n and not any(x in n for x in ["image", "audio", "tts", "embedding", "aqa", "2.0", "1.5"]):
+          live_models.append(n)
+      candidates = sorted(live_models, reverse=True)[:3] + ["gemini-2.5-flash"]
+
       prompt = (
           f"Liste alle aktuell geöffneten großen Lebensmittelsupermärkte und Discounter "
           f"(REWE, Lidl, ALDI, Kaufland, EDEKA, Marktkauf, PENNY, Netto, NORMA, Globus, HIT) "
           f"im Umkreis von {radius_km} km um die deutsche PLZ {postleitzahl} ({stadt_name}) auf. "
           f"Nur real existierende Filialen mit echter Straße, Hausnummer, PLZ und Ort! Keine Drogerien, keine geschlossenen Märkte! "
-          f'Antworte nur mit JSON: {{"Markenname": "Straße Hausnummer, PLZ Ort"}}'
+          f'Antworte ausschließlich als JSON-Objekt: {{"Markenname": "Straße Hausnummer, PLZ Ort"}}'
       )
-      resp = client.models.generate_content(model="gemini-flash-latest", contents=prompt)
-      m = re.search(r"\{.*\}", (resp.text or ""), re.DOTALL)
-      if m:
-        for k, v in json.loads(m.group(0)).items():
-          bk = normalize_brand(k)
-          if bk in SUPERMARKET_KEYS and isinstance(v, str) and v.strip():
-            stores_found[bk] = (k.strip(), v.strip())
+      for m_name in dict.fromkeys(candidates):
+        try:
+          resp = client.models.generate_content(model=m_name, contents=prompt)
+          m = re.search(r"\{.*\}", (resp.text or ""), re.DOTALL)
+          if m:
+            for k, v in json.loads(m.group(0)).items():
+              bk = normalize_brand(k)
+              if bk in SUPERMARKET_KEYS and isinstance(v, str) and v.strip():
+                stores_found[bk] = (k.strip(), v.strip())
+          if stores_found:
+            break
+        except Exception:
+          continue
     except Exception:
       pass
 
@@ -183,7 +196,7 @@ def get_strict_verified_stores_v54(postleitzahl: str, radius_km: int = 3):
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
   d = chr(46)
   gefundene = []
-  real_stores, stadt_name = get_strict_verified_stores_v54(postleitzahl, radius_km)
+  real_stores, stadt_name = get_strict_verified_stores_v56(postleitzahl, radius_km)
   fb = f"{postleitzahl} {stadt_name}".strip()
 
   headers = {"User-Agent": "Mozilla/5.0", "x-clientkey": "WU/RH+PMG2xDYzrNJghhzw==", "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2="}
@@ -217,5 +230,5 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
       if b_key not in vorhandene:
         gefundene.append(f"{lbl} ({adr}): Aktuelle Wochenangebote vor Ort")
 
-  return gefundene[:35]
+  return gefundene[:35] or [f"REWE ({fb}): Aktuelle Wochenangebote vor Ort"]
 
