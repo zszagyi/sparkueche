@@ -97,8 +97,8 @@ def render_einkaufsliste_mit_logos(liste_text: str):
                 f' margin-bottom:3px;">{line.replace("**", "")}</div>'
             )
     st.html(html_out + "</div>")
-@st.cache_data(ttl=86400)
-def get_verified_osm_stores_v22(postleitzahl: str, radius_km: int = 3):
+    @st.cache_data(ttl=86400)
+def get_verified_osm_stores_v21(postleitzahl: str, radius_km: int = 3):
     d = chr(46)
     osm_map, labels_map, best_dist, stadt_name, lat, lon = {}, {}, {}, "", None, None
     try:
@@ -114,11 +114,21 @@ def get_verified_osm_stores_v22(postleitzahl: str, radius_km: int = 3):
         return osm_map, labels_map, stadt_name
 
     rm = int(radius_km * 1000)
-    q = f'[out:json][timeout:15];nwr["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon});out center tags;'
-    headers = {"User-Agent": "SparKuechePRO_Fast/22.0 (zszagyi@gmail.com)"}
-    for op_url in [f"https://overpass-api{d}de/api/interpreter", f"https://overpass{d}kumi{d}systems/api/interpreter", f"https://overpass{d}private{d}coffee/api/interpreter"]:
+    q = (
+        f'[out:json][timeout:25];'
+        f'(node["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon});'
+        f'way["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon}););'
+        f'out center tags;'
+    )
+    headers = {"User-Agent": "SparKuechePRO_Verified/21.0 (zszagyi@gmail.com)"}
+    servers = [
+        f"https://overpass-api{d}de/api/interpreter",
+        f"https://overpass{d}kumi{d}systems/api/interpreter",
+        f"https://overpass{d}private{d}coffee/api/interpreter",
+    ]
+    for op_url in servers:
         try:
-            resp = requests.post(op_url, data={"data": q}, headers=headers, timeout=12)
+            resp = requests.post(op_url, data={"data": q}, headers=headers, timeout=18)
             if resp.status_code == 200:
                 for el in resp.json().get("elements", []):
                     tags = el.get("tags", {})
@@ -152,21 +162,31 @@ def get_verified_osm_stores_v22(postleitzahl: str, radius_km: int = 3):
     return osm_map, labels_map, stadt_name
 
 def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
-    adr, _, stadt = get_verified_osm_stores_v22(postleitzahl, radius_km)
+    adr, _, stadt = get_verified_osm_stores_v21(postleitzahl, radius_km)
     return adr, stadt
 
 @st.cache_data(ttl=1800)
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
     d = chr(46)
     gefundene = []
-    osm_stores, labels_cache, stadt_name = get_verified_osm_stores_v22(postleitzahl, radius_km)
+    osm_stores, labels_cache, stadt_name = get_verified_osm_stores_v21(postleitzahl, radius_km)
     branch_cache = dict(osm_stores)
     fb = f"{postleitzahl} {stadt_name}".strip()
-    headers = {"User-Agent": "Mozilla/5.0", "x-clientkey": "WU/RH+PMG2xDYzrNJghhzw==", "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2="}
+    headers = {
+        "User-Agent": "Mozilla/5.0",
+        "x-clientkey": "WU/RH+PMG2xDYzrNJghhzw==",
+        "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2=",
+    }
     api_url = f"https://api{d}marktguru{d}de/api/v1/offers/search"
-    for begriff in ["REWE", "ALDI", "Lidl", "EDEKA", "Kaufland", "PENNY", "Netto", "NORMA", "Globus", "Marktkauf", "Hähnchen", "Hackfleisch"]:
+    queries = ["REWE", "ALDI", "Lidl", "EDEKA", "Kaufland", "PENNY", "Netto", "NORMA", "Globus", "Marktkauf", "Hähnchen", "Hackfleisch"]
+    for begriff in queries:
         try:
-            resp = requests.get(api_url, params={"as": "web", "limit": 6, "offset": 0, "q": begriff, "zipCode": postleitzahl}, headers=headers, timeout=3)
+            resp = requests.get(
+                api_url,
+                params={"as": "web", "limit": 6, "offset": 0, "q": begriff, "zipCode": postleitzahl},
+                headers=headers,
+                timeout=3,
+            )
             if resp.status_code == 200:
                 for item in resp.json().get("results", []):
                     laden = item.get("advertisers", [{}])[0].get("name", "").strip()
@@ -175,6 +195,7 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
                     b_key = normalize_brand(laden)
                     if b_key not in SUPERMARKET_KEYS:
                         continue
+
                     br = item.get("nearestBranch") or item.get("branch") or item.get("store") or {}
                     if isinstance(br, dict) and (br.get("street") or br.get("address")):
                         dist_m = br.get("distance")
@@ -189,6 +210,7 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
                             labels_cache[b_key] = laden
                     elif osm_stores and b_key not in osm_stores:
                         continue
+
                     adr = branch_cache.get(b_key) or fb
                     if preis and preis > 0:
                         p_str = f"{preis:.2f}".replace(".", ",")
