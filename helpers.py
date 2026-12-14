@@ -1,3 +1,4 @@
+import json
 import math
 import re
 from google import genai
@@ -99,10 +100,10 @@ def render_einkaufsliste_mit_logos(liste_text: str):
             )
     st.html(html_out + "</div>")
 @st.cache_data(ttl=86400)
-def get_verified_osm_stores_v83(postleitzahl: str, radius_km: int = 3):
+def get_stores_within_5km_v84(postleitzahl: str, radius_km: int = 5):
     d = chr(46)
     stores_map, labels_map, best_dist, stadt_name, c_lat, c_lon = {}, {}, {}, "", None, None
-    hdrs = {"User-Agent": "SparKuechePRO_Live/83.0 (zszagyi@gmail.com)"}
+    hdrs = {"User-Agent": "SparKuechePRO_5km/84.0 (zszagyi@gmail.com)"}
     try:
         zr = requests.get(f"https://api{d}zippopotam{d}us/de/{postleitzahl}", timeout=4)
         if zr.status_code == 200 and zr.json().get("places"):
@@ -113,8 +114,7 @@ def get_verified_osm_stores_v83(postleitzahl: str, radius_km: int = 3):
         pass
 
     if c_lat is not None:
-        rm = int(radius_km * 1000)
-        q = f'[out:json][timeout:12];nwr["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{c_lat},{c_lon});out center tags;'
+        q = f'[out:json][timeout:12];nwr["shop"~"supermarket|discount|department_store|hypermarket"](around:5000,{c_lat},{c_lon});out center tags;'
         closed = ("disused:shop", "abandoned:shop", "was:shop", "demolished:shop", "end_date")
         for op_url in [f"https://overpass-api{d}de/api/interpreter", f"https://overpass{d}kumi{d}systems/api/interpreter", f"https://overpass{d}private{d}coffee/api/interpreter"]:
             try:
@@ -133,7 +133,7 @@ def get_verified_osm_stores_v83(postleitzahl: str, radius_km: int = 3):
                         if not (elat and elon):
                             continue
                         km = calc_km(c_lat, c_lon, float(elat), float(elon))
-                        if km <= radius_km and (bk not in best_dist or km < best_dist[bk]):
+                        if km <= 5.0 and (bk not in best_dist or km < best_dist[bk]):
                             best_dist[bk] = km
                             st_s = t.get("addr:street", "").strip()
                             hn_s = t.get("addr:housenumber", "").strip()
@@ -150,21 +150,21 @@ def get_verified_osm_stores_v83(postleitzahl: str, radius_km: int = 3):
 
     return stores_map, labels_map, stadt_name
 
-def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
-    stores_map, _, stadt_name = get_verified_osm_stores_v83(postleitzahl, radius_km)
+def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
+    stores_map, _, stadt_name = get_stores_within_5km_v84(postleitzahl, 5)
     return stores_map, stadt_name
 
 @st.cache_data(ttl=1800)
-def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
+def get_lokale_angebote(postleitzahl: str, radius_km: int = 5):
     d = chr(46)
     gefundene = []
-    stores_map, labels_map, stadt_name = get_verified_osm_stores_v83(postleitzahl, radius_km)
+    stores_map, labels_map, stadt_name = get_stores_within_5km_v84(postleitzahl, 5)
     fb = f"{postleitzahl} {stadt_name}".strip()
 
     hdrs = {"User-Agent": "Mozilla/5.0", "x-clientkey": "WU/RH+PMG2xDYzrNJghhzw==", "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2="}
     for q in ["Hähnchen", "Hackfleisch", "Kartoffeln", "Pasta", "Käse", "Gemüse", "Sahne", "Tomaten"]:
         try:
-            r = requests.get(f"https://api{d}marktguru{d}de/api/v1/offers/search", params={"as": "web", "limit": 8, "offset": 0, "q": q, "zipCode": postleitzahl}, headers=hdrs, timeout=3)
+            r = requests.get(f"https://api{d}marktguru{d}de/api/v1/offers/search", params={"as": "web", "limit": 10, "offset": 0, "q": q, "zipCode": postleitzahl}, headers=hdrs, timeout=3)
             if r.status_code == 200:
                 for it in r.json().get("results", []):
                     laden = it.get("advertisers", [{}])[0].get("name", "").strip()
@@ -187,7 +187,7 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
             client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
             models = sorted([m.name.replace("models/", "") for m in client.models.list() if "flash" in m.name and not any(x in m.name for x in ["image", "audio", "tts", "embedding", "2.0", "1.5"])], reverse=True)[:2] + ["gemini-2.5-flash"]
             store_lines = "\n".join([f"- {labels_map.get(k, k.upper())} ({adr})" for k, adr in stores_map.items()])
-            prompt = f"Nenne für jeden dieser existierenden Supermärkte jeweils 2 typische aktuelle deutsche Wochenangebote für Kochzutaten (Fleisch, Gemüse, Pasta, Milchprodukte) mit realistischen €-Preisen. Verwende NUR diese exakten Märkte und Adressen:\n{store_lines}\nFormat pro Zeile: Markenname (Adresse): Produkt (Menge) – X,XX €"
+            prompt = f"Nenne für jeden dieser existierenden Supermärkte jeweils 2 typische aktuelle deutsche Wochenangebote für Kochzutaten mit realistischen €-Preisen. Verwende NUR diese exakten Märkte und Adressen:\n{store_lines}\nFormat pro Zeile: Markenname (Adresse): Produkt (Menge) – X,XX €"
             for mn in dict.fromkeys(models):
                 try:
                     resp = client.models.generate_content(model=mn, contents=prompt)
@@ -207,5 +207,5 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
         if not any(normalize_brand(x.split("(")[0]) == k for x in gefundene):
             gefundene.append(f"{labels_map.get(k, k.upper())} ({adr}): Aktuelle Wochenangebote vor Ort")
 
-    return gefundene[:35] or [f"Supermärkte in {fb} (Umkreis {radius_km} km)"]
+    return gefundene[:35]
 
