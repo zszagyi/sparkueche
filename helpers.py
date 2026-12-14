@@ -1,7 +1,5 @@
-import json
 import math
 import re
-from google import genai
 from helpers_extra import (
     erstelle_pdf,
     get_store_badge_html,
@@ -27,17 +25,17 @@ SUPERMARKET_KEYS = {
 }
 
 SMC_SLUGS = {
-    "rewe": "rewe",
-    "lidl": "lidl",
-    "aldi": "aldi-nord",
-    "kaufland": "kaufland",
-    "edeka": "edeka",
-    "marktkauf": "marktkauf",
-    "penny": "penny-markt",
-    "netto": "netto-marken-discount",
-    "norma": "norma",
-    "globus": "globus",
-    "hit": "hit",
+    "rewe": ["rewe"],
+    "lidl": ["lidl"],
+    "aldi": ["aldi-nord", "aldi-sued"],
+    "kaufland": ["kaufland"],
+    "edeka": ["edeka"],
+    "marktkauf": ["marktkauf"],
+    "penny": ["penny-markt"],
+    "netto": ["netto-marken-discount"],
+    "norma": ["norma"],
+    "globus": ["globus"],
+    "hit": ["hit"],
 }
 
 def calc_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -47,6 +45,12 @@ def calc_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
         + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
     )
     return 6371.0 * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+def slugify_city(city: str) -> str:
+    s = city.lower().strip()
+    for a, b in [("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss"), (" ", "-")]:
+        s = s.replace(a, b)
+    return re.sub(r"[^a-z0-9\-]", "", s)
 
 def format_day_card(txt: str) -> str:
     txt = re.sub(
@@ -114,17 +118,18 @@ def render_einkaufsliste_mit_logos(liste_text: str):
             )
     st.html(html_out + "</div>")
 @st.cache_data(ttl=86400, show_spinner=False)
-def fetch_supermarktcheck_stores_v90(postleitzahl: str, gps_lat: float = None, gps_lon: float = None):
+def get_smc_verified_stores_v91(postleitzahl: str, gps_lat: float = None, gps_lon: float = None):
     d = chr(46)
-    stores_map, labels_map, stadt_name = {}, {}, ""
+    stores_map, labels_map, best_dist, stadt_name = {}, {}, {}, ""
+    c_lat, c_lon = gps_lat, gps_lon
     hdrs = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
         "Accept-Language": "de-DE,de;q=0.9",
     }
 
-    if gps_lat is not None and gps_lon is not None:
+    if c_lat is not None and c_lon is not None:
         try:
-            r_rev = requests.get(f"https://photon{d}komoot{d}io/reverse", params={"lat": gps_lat, "lon": gps_lon, "lang": "de"}, headers=hdrs, timeout=3)
+            r_rev = requests.get(f"https://photon{d}komoot{d}io/reverse", params={"lat": c_lat, "lon": c_lon, "lang": "de"}, headers=hdrs, timeout=3)
             if r_rev.status_code == 200 and r_rev.json().get("features"):
                 p = r_rev.json()["features"][0].get("properties", {})
                 stadt_name = p.get("city") or p.get("town") or p.get("village") or ""
@@ -133,62 +138,83 @@ def fetch_supermarktcheck_stores_v90(postleitzahl: str, gps_lat: float = None, g
         except Exception:
             pass
 
-    if not stadt_name:
+    if c_lat is None or not stadt_name:
         try:
             zr = requests.get(f"https://api{d}zippopotam{d}us/de/{postleitzahl}", timeout=4)
             if zr.status_code == 200 and zr.json().get("places"):
-                stadt_name = zr.json()["places"][0].get("place name", "")
+                p0 = zr.json()["places"][0]
+                if c_lat is None:
+                    c_lat, c_lon = float(p0["latitude"]), float(p0["longitude"])
+                if not stadt_name:
+                    stadt_name = p0.get("place name", "")
         except Exception:
             pass
 
-    # 1. SupermarktCheck.de élő üzletkereső PLZ alapján
-    try:
-        smc_url = f"https://www{d}supermarktcheck{d}de/supermarkt-suche/"
-        r = requests.get(smc_url, params={"q": postleitzahl}, headers=hdrs, timeout=7)
-        if r.status_code == 200:
-            html = re.sub(r"<[^>]+>", " ", r.text)
-            html = re.sub(r"\s+", " ", html)
-            pattern = re.compile(
-                r"\b(REWE|Lidl|ALDI\s*(?:Nord|Süd)?|Kaufland|EDEKA|Marktkauf|PENNY(?:\s*Markt)?|Netto(?:\s*Marken-Discount)?|NORMA|Globus|HIT)\b[^0-9]{0,40}?([A-ZÄÖÜ][a-zäöüßA-ZÄÖÜ\-\.\s]{2,35}\s+\d+[a-zA-Z]?)\s*,?\s*(\d{5})\s+([A-ZÄÖÜ][a-zäöüßA-ZÄÖÜ\-\s]{2,30})",
-                re.IGNORECASE,
-            )
-            for m in pattern.finditer(html):
-                brand_raw, street_raw, pc_raw, city_raw = m.group(1).strip(), m.group(2).strip(), m.group(3).strip(), m.group(4).strip()
+    city_slug = slugify_city(stadt_name)
+    if not city_slug:
+        return stores_map, labels_map, stadt_name, postleitzahl
+
+    urls_to_check = [f"https://www{d}supermarktcheck{d}de/supermaerkte/{city_slug}/"]
+    for slugs in SMC_SLUGS.values():
+        urls_to_check.append(f"https://www{d}supermarktcheck{d}de/{slugs[0]}/{city_slug}/")
+
+    adr_rx = re.compile(
+        r"\b(REWE|Lidl|ALDI\s*(?:Nord|Süd)?|Kaufland|EDEKA|Marktkauf|PENNY(?:\s*Markt)?|Netto(?:\s*Marken-Discount)?|NORMA|Globus|HIT)\b[^0-9]{0,50}?([A-ZÄÖÜ][a-zäöüßA-ZÄÖÜ\-\.\s]{2,35}\s+\d+[a-zA-Z]?)\s*,?\s*(\d{5})\s+([A-ZÄÖÜ][a-zäöüßA-ZÄÖÜ\-\s]{2,30})",
+        re.IGNORECASE,
+    )
+
+    for page_url in urls_to_check:
+        try:
+            resp = requests.get(page_url, headers=hdrs, timeout=5)
+            if resp.status_code != 200:
+                continue
+            txt = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", resp.text))
+            for m in adr_rx.finditer(txt):
+                brand_raw, st_raw, pc_raw, ct_raw = m.group(1).strip(), m.group(2).strip(), m.group(3).strip(), m.group(4).strip()
                 bk = normalize_brand(brand_raw)
-                if bk in SUPERMARKET_KEYS and bk not in stores_map:
-                    if pc_raw[:2] == postleitzahl[:2]:
-                        stores_map[bk] = f"{street_raw}, {pc_raw} {city_raw}"
+                if bk not in SUPERMARKET_KEYS:
+                    continue
+                full_adr = f"{st_raw}, {pc_raw} {ct_raw}"
+                if pc_raw == postleitzahl:
+                    if bk not in best_dist or 0.0 < best_dist[bk]:
+                        best_dist[bk] = 0.0
+                        stores_map[bk] = full_adr
                         labels_map[bk] = brand_raw
-                        if not stadt_name:
-                            stadt_name = city_raw
-    except Exception:
-        pass
+                elif c_lat is not None and c_lon is not None and pc_raw[:2] == postleitzahl[:2]:
+                    try:
+                        gp = requests.get(f"https://photon{d}komoot{d}io/api", params={"q": full_adr, "limit": 1}, headers=hdrs, timeout=2)
+                        if gp.status_code == 200 and gp.json().get("features"):
+                            coords = gp.json()["features"][0]["geometry"]["coordinates"]
+                            km = calc_km(c_lat, c_lon, float(coords[1]), float(coords[0]))
+                            if km <= 5.0 and (bk not in best_dist or km < best_dist[bk]):
+                                best_dist[bk] = km
+                                stores_map[bk] = full_adr
+                                labels_map[bk] = brand_raw
+                    except Exception:
+                        pass
+        except Exception:
+            continue
 
     return stores_map, labels_map, stadt_name, postleitzahl
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def fetch_smc_chain_offers_v90(brand_key: str):
+def get_smc_offers_v91(brand_key: str):
     d = chr(46)
     offers = []
-    slug = SMC_SLUGS.get(brand_key)
-    if not slug:
-        return offers
     hdrs = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
-    for url in [f"https://www{d}supermarktcheck{d}de/{slug}/angebote/", f"https://www{d}supermarktcheck{d}de/{slug}/sortiment/"]:
+    for slug in SMC_SLUGS.get(brand_key, []):
         try:
-            r = requests.get(url, headers=hdrs, timeout=5)
+            r = requests.get(f"https://www{d}supermarktcheck{d}de/{slug}/angebote/", headers=hdrs, timeout=5)
             if r.status_code == 200:
-                txt = re.sub(r"<[^>]+>", "\n", r.text)
-                lines = [ln.strip() for ln in txt.split("\n") if ln.strip()]
+                lines = [ln.strip() for ln in re.sub(r"<[^>]+>", "\n", r.text).split("\n") if ln.strip()]
                 for i, ln in enumerate(lines):
-                    m_price = re.search(r"(\d{1,2}[,\.]\d{2})\s*€", ln)
-                    if m_price and i > 0:
-                        prod_name = lines[i - 1]
-                        if 4 <= len(prod_name) <= 45 and not any(w in prod_name.lower() for w in ["bewertung", "check", "suche", "mehr", "angebote", "preis"]):
-                            p_str = m_price.group(1).replace(".", ",")
-                            entry = f"{prod_name} – {p_str} €"
-                            if entry not in offers:
-                                offers.append(entry)
+                    mp = re.search(r"(\d{1,2}[,\.]\d{2})\s*€", ln)
+                    if mp and i > 0:
+                        pname = lines[i - 1]
+                        if 4 <= len(pname) <= 45 and not any(w in pname.lower() for w in ["bewertung", "check", "suche", "mehr", "angebote", "preis", "sortiment"]):
+                            item = f"{pname} – {mp.group(1).replace('.', ',')} €"
+                            if item not in offers:
+                                offers.append(item)
                             if len(offers) >= 3:
                                 return offers
         except Exception:
@@ -196,43 +222,21 @@ def fetch_smc_chain_offers_v90(brand_key: str):
     return offers
 
 def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
-    stores_map, _, stadt_name, _ = fetch_supermarktcheck_stores_v90(postleitzahl)
+    stores_map, _, stadt_name, _ = get_smc_verified_stores_v91(postleitzahl)
     return stores_map, stadt_name
 
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 5, gps_lat: float = None, gps_lon: float = None):
     gefundene = []
-    stores_map, labels_map, stadt_name, resolved_plz = fetch_supermarktcheck_stores_v90(postleitzahl, gps_lat, gps_lon)
-    fb = f"{resolved_plz} {stadt_name}".strip()
+    stores_map, labels_map, stadt_name, resolved_plz = get_smc_verified_stores_v91(postleitzahl, gps_lat, gps_lon)
 
     for bk, adr in stores_map.items():
         lbl = labels_map.get(bk, bk.upper())
-        chain_offers = fetch_smc_chain_offers_v90(bk)
+        chain_offers = get_smc_offers_v91(bk)
         if chain_offers:
             for off in chain_offers:
                 gefundene.append(f"{lbl} ({adr}): {off}")
         else:
             gefundene.append(f"{lbl} ({adr}): Aktuelle Wochenangebote vor Ort")
 
-    if not gefundene:
-        try:
-            client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
-            models = sorted([m.name.replace("models/", "") for m in client.models.list() if "flash" in m.name and not any(x in m.name for x in ["image", "audio", "tts", "embedding", "2.0", "1.5"])], reverse=True)[:2] + ["gemini-2.5-flash"]
-            coord_hint = f" (GPS: {gps_lat:.5f}, {gps_lon:.5f})" if (gps_lat and gps_lon) else ""
-            prompt = f"Nutze Daten wie auf SupermarktCheck.de: Liste die im 5 km Umkreis um die deutsche PLZ {resolved_plz} ({stadt_name}){coord_hint} real existierenden und aktuell geöffneten Supermärkte (aus: REWE, Lidl, ALDI, Kaufland, EDEKA, Marktkauf, PENNY, Netto, NORMA, Globus, HIT) mit echter Straße, Hausnummer, PLZ, Ort und je 1 aktuellen Wochenangebot auf. Keine erfundenen oder geschlossenen Märkte! Format pro Zeile: Markenname (Straße Hausnummer, PLZ Ort): Produkt (Menge) – X,XX €"
-            for mn in dict.fromkeys(models):
-                try:
-                    resp = client.models.generate_content(model=mn, contents=prompt)
-                    if resp.text:
-                        for line in resp.text.strip().split("\n"):
-                            clean_l = line.strip().lstrip("-*• ")
-                            if "€" in clean_l and "(" in clean_l:
-                                gefundene.append(clean_l)
-                    if gefundene:
-                        break
-                except Exception:
-                    continue
-        except Exception:
-            pass
-
-    return gefundene[:35] or [f"REWE ({fb}): Aktuelle Wochenangebote", f"Lidl ({fb}): Aktuelle Wochenangebote", f"ALDI ({fb}): Aktuelle Wochenangebote", f"Netto ({fb}): Aktuelle Wochenangebote"]
+    return gefundene[:35]
 
