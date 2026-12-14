@@ -91,8 +91,7 @@ def render_einkaufsliste_mit_logos(liste_text: str):
                 f' margin-bottom:3px;">{line.replace("**", "")}</div>'
             )
     st.html(html_out + "</div>")
-@st.cache_data(ttl=86400, show_spinner=False)
-def get_gemini_stores_v2(postleitzahl: str, radius_km: int = 3):
+def get_gemini_stores_v3(postleitzahl: str, radius_km: int = 3):
     import json
     from google import genai
 
@@ -105,25 +104,25 @@ def get_gemini_stores_v2(postleitzahl: str, radius_km: int = 3):
     except Exception:
         pass
 
-    try:
-        client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
-        models = sorted(
-            [
-                m.name.replace("models/", "")
-                for m in client.models.list()
-                if "flash" in m.name and not any(x in m.name for x in ["image", "audio", "tts", "embedding", "aqa"])
-            ],
-            reverse=True,
-        )[:3] + ["gemini-2.5-flash"]
+    api_key = None
+    for k_name in ["GEMINI_API_KEY", "GOOGLE_API_KEY", "API_KEY", "gemini_api_key"]:
+        if k_name in st.secrets:
+            api_key = st.secrets[k_name]
+            break
 
+    if not api_key:
+        return adressen_map, stadt_name
+
+    try:
+        client = genai.Client(api_key=api_key)
         prompt = (
             f"Liste alle aktuell geöffneten Supermärkte und Discounter "
             f"(REWE, Lidl, ALDI, Kaufland, EDEKA, Marktkauf, PENNY, Netto, NORMA, Globus, HIT) "
             f"im Umkreis von {radius_km} km um die deutsche PLZ {postleitzahl} ({stadt_name}) auf. "
             f"Nur real existierende Filialen mit echter Straße, Hausnummer, PLZ und Ort! Keine geschlossenen Märkte! "
-            f'Antworte ausschließlich als JSON-Objekt: {{"Markenname": "Straße Hausnummer, PLZ Ort"}}'
+            f'Antworte ausschließlich als JSON: {{"Markenname": "Straße Hausnummer, PLZ Ort"}}'
         )
-        for mn in dict.fromkeys(models):
+        for mn in ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]:
             try:
                 resp = client.models.generate_content(model=mn, contents=prompt)
                 m = re.search(r"\{.*\}", (resp.text or ""), re.DOTALL)
@@ -143,14 +142,13 @@ def get_gemini_stores_v2(postleitzahl: str, radius_km: int = 3):
 
 
 def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
-    return get_gemini_stores_v2(postleitzahl, radius_km)
+    return get_gemini_stores_v3(postleitzahl, radius_km)
 
 
-@st.cache_data(ttl=1800, show_spinner=False)
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
     d = chr(46)
     gefundene = []
-    adressen_cache, stadt_name = get_gemini_stores_v2(postleitzahl, radius_km)
+    adressen_cache, stadt_name = get_gemini_stores_v3(postleitzahl, radius_km)
     fb = f"{postleitzahl} {stadt_name}".strip()
     headers = {
         "User-Agent": "Mozilla/5.0",
