@@ -94,57 +94,15 @@ api_key = st.secrets["GEMINI_API_KEY"]
 if st.sidebar.button("ℹ️ So funktioniert's (Anleitung)", key="btn_sidebar_help", use_container_width=True):
   show_welcome_dialog()
 
-with st.sidebar:
-    st.header("📍 Standort (5 km Umkreis)")
+with st.sidebar.expander("🤝 App weiterempfehlen", expanded=False):
+  render_share_box("sidebar", app_url=APP_URL)
 
-    # Telefon GPS helymeghatározó gomb (URL-paraméterbe írja a koordinátát)
-    st.components.v1.html(
-        """
-        <button onclick="getGPS()" style="width:100%; padding:10px; background:#0F766E; color:white; border:none; border-radius:8px; font-weight:700; cursor:pointer; font-size:14px;">
-            📡 Mein Handy-Standort (GPS) nutzen
-        </button>
-        <p id="gps_status" style="font-size:12px; color:#555; margin:4px 0 0 0;"></p>
-        <script>
-        function getGPS() {
-            const st = document.getElementById('gps_status');
-            if (!navigator.geolocation) { st.innerText = 'GPS wird nicht unterstützt.'; return; }
-            st.innerText = 'Standort wird ermittelt...';
-            navigator.geolocation.getCurrentPosition(
-                (pos) => {
-                    const url = new URL(window.parent.location.href);
-                    url.searchParams.set('lat', pos.coords.latitude.toFixed(6));
-                    url.searchParams.set('lon', pos.coords.longitude.toFixed(6));
-                    window.parent.location.href = url.toString();
-                },
-                (err) => { st.innerText = 'Bitte Standortfreigabe im Browser erlauben.'; },
-                { enableHighAccuracy: true, timeout: 8000 }
-            );
-        }
-        </script>
-        """,
-        height=68,
-    )
+render_pro_sidebar_status()
 
-    qp = st.query_params
-    gps_lat = float(qp["lat"]) if "lat" in qp else None
-    gps_lon = float(qp["lon"]) if "lon" in qp else None
+st.sidebar.header("⚙️ Einstellungen")
+plz = st.sidebar.text_input("Deine Postleitzahl (PLZ):", value="44359", max_chars=5)
+radius = st.sidebar.slider("Umkreis für Angebote (km):", 1, 15, 3)
 
-    if gps_lat and gps_lon:
-        st.success(f"📡 GPS aktiv ({gps_lat:.4f}, {gps_lon:.4f})")
-        if st.button("❌ GPS zurücksetzen", use_container_width=True):
-            st.query_params.clear()
-            st.rerun()
-
-    plz = st.text_input("Oder PLZ manuell eingeben", value="44359", max_chars=5).strip()
-
-    angebote_liste = []
-    if (gps_lat and gps_lon) or (len(plz) == 5 and plz.isdigit()):
-        with st.spinner("Suche Märkte im 5 km Umkreis..."):
-            angebote_liste = get_lokale_angebote(plz, 5, gps_lat, gps_lon)
-        st.success(f"✅ {len(angebote_liste)} Treffer im 5 km Umkreis")
-        with st.expander("🏪 Gefundene Märkte & Angebote", expanded=True):
-            for zeile in angebote_liste:
-                st.caption(f"• {zeile}")
 st.sidebar.divider()
 personen = st.sidebar.number_input("Für wie viele Personen?", min_value=1, max_value=10, value=2)
 tage = st.sidebar.slider("Für wie viele Tage planen?", 1, 7, 5)
