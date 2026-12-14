@@ -98,7 +98,7 @@ def render_einkaufsliste_mit_logos(liste_text: str):
             )
     st.html(html_out + "</div>")
 @st.cache_data(ttl=1800)
-def parse_prospekte_v81(postleitzahl: str, radius_km: int = 3):
+def parse_prospekte_v82(postleitzahl: str, radius_km: int = 3):
     d = chr(46)
     gefundene, stores_map, stadt_name, c_lat, c_lon = [], {}, "", None, None
     try:
@@ -110,6 +110,7 @@ def parse_prospekte_v81(postleitzahl: str, radius_km: int = 3):
     except Exception:
         pass
 
+    fb_adr = f"{postleitzahl} {stadt_name}".strip()
     hdrs = {
         "User-Agent": "Mozilla/5.0",
         "x-clientkey": "WU/RH+PMG2xDYzrNJghhzw==",
@@ -139,32 +140,28 @@ def parse_prospekte_v81(postleitzahl: str, radius_km: int = 3):
                     continue
 
                 br = item.get("nearestBranch") or item.get("branch") or item.get("store") or {}
-                if not isinstance(br, dict):
-                    continue
+                adr = ""
+                if isinstance(br, dict):
+                    b_lat = br.get("latitude") or br.get("lat")
+                    b_lon = br.get("longitude") or br.get("lng") or br.get("lon")
+                    if c_lat is not None and b_lat is not None and b_lon is not None:
+                        if calc_km(c_lat, c_lon, float(b_lat), float(b_lon)) > radius_km:
+                            continue
+                    elif br.get("distance") is not None:
+                        if (float(br["distance"]) / 1000.0) > radius_km:
+                            continue
 
-                st_p = (br.get("street") or br.get("address") or "").strip()
-                hn_p = str(br.get("houseNumber") or "").strip()
-                pc_p = str(br.get("zipCode") or postleitzahl).strip()
-                ct_p = (br.get("city") or stadt_name).strip()
-                if not st_p:
-                    continue
+                    st_p = (br.get("street") or br.get("address") or "").strip()
+                    hn_p = str(br.get("houseNumber") or "").strip()
+                    pc_p = str(br.get("zipCode") or postleitzahl).strip()
+                    ct_p = (br.get("city") or stadt_name).strip()
+                    if st_p:
+                        adr = f"{st_p} {hn_p}".strip() + f", {pc_p} {ct_p}".strip()
 
-                # Távolság kiszámítása az online újság fiókadatai alapján
-                b_lat = br.get("latitude") or br.get("lat")
-                b_lon = br.get("longitude") or br.get("lng") or br.get("lon")
-                if c_lat is not None and b_lat is not None and b_lon is not None:
-                    km = calc_km(c_lat, c_lon, float(b_lat), float(b_lon))
-                    if km > radius_km:
-                        continue
-                elif br.get("distance") is not None:
-                    if (float(br["distance"]) / 1000.0) > radius_km:
-                        continue
-                elif radius_km <= 3 and pc_p != postleitzahl:
-                    continue
+                if not adr:
+                    adr = stores_map.get(bk) or fb_adr
 
-                adr = f"{st_p} {hn_p}".strip() + f", {pc_p} {ct_p}".strip()
                 stores_map[bk] = adr
-
                 preis = item.get("price", 0.0)
                 prod = item.get("product", {}).get("name", begriff)
                 beschr = item.get("description", "")
@@ -179,9 +176,10 @@ def parse_prospekte_v81(postleitzahl: str, radius_km: int = 3):
     return gefundene[:35], stores_map, stadt_name
 
 def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
-    _, stores_map, stadt_name = parse_prospekte_v81(postleitzahl, radius_km)
+    _, stores_map, stadt_name = parse_prospekte_v82(postleitzahl, radius_km)
     return stores_map, stadt_name
 
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
-    gefundene, _, _ = parse_prospekte_v81(postleitzahl, radius_km)
+    gefundene, _, _ = parse_prospekte_v82(postleitzahl, radius_km)
     return gefundene
+
