@@ -1,4 +1,3 @@
-import json
 import math
 import re
 from google import genai
@@ -100,32 +99,18 @@ def render_einkaufsliste_mit_logos(liste_text: str):
             )
     st.html(html_out + "</div>")
 @st.cache_data(ttl=86400, show_spinner=False)
-def get_stores_within_5km_gps(postleitzahl: str, gps_lat: float = None, gps_lon: float = None):
+def get_stores_within_5km_v85(postleitzahl: str):
     d = chr(46)
-    stores_map, labels_map, best_dist, stadt_name = {}, {}, {}, ""
-    c_lat, c_lon = gps_lat, gps_lon
-    hdrs = {"User-Agent": "SparKuechePRO_GPS/86.0 (zszagyi@gmail.com)"}
-
-    if c_lat is not None and c_lon is not None:
-        try:
-            r_rev = requests.get(f"https://photon{d}komoot{d}io/reverse", params={"lat": c_lat, "lon": c_lon, "lang": "de"}, headers=hdrs, timeout=3)
-            if r_rev.status_code == 200 and r_rev.json().get("features"):
-                p = r_rev.json()["features"][0].get("properties", {})
-                stadt_name = p.get("city") or p.get("town") or p.get("village") or ""
-                if p.get("postcode"):
-                    postleitzahl = str(p["postcode"]).strip()
-        except Exception:
-            pass
-
-    if c_lat is None or c_lon is None:
-        try:
-            zr = requests.get(f"https://api{d}zippopotam{d}us/de/{postleitzahl}", timeout=4)
-            if zr.status_code == 200 and zr.json().get("places"):
-                p0 = zr.json()["places"][0]
-                c_lat, c_lon = float(p0["latitude"]), float(p0["longitude"])
-                stadt_name = p0.get("place name", "")
-        except Exception:
-            pass
+    stores_map, labels_map, best_dist, stadt_name, c_lat, c_lon = {}, {}, {}, "", None, None
+    hdrs = {"User-Agent": "SparKuechePRO_5km/85.0 (zszagyi@gmail.com)"}
+    try:
+        zr = requests.get(f"https://api{d}zippopotam{d}us/de/{postleitzahl}", timeout=4)
+        if zr.status_code == 200 and zr.json().get("places"):
+            p0 = zr.json()["places"][0]
+            c_lat, c_lon = float(p0["latitude"]), float(p0["longitude"])
+            stadt_name = p0.get("place name", "")
+    except Exception:
+        pass
 
     if c_lat is not None:
         q = f'[out:json][timeout:10];nwr["shop"~"supermarket|discount|department_store|hypermarket"](around:5000,{c_lat},{c_lon});out center tags;'
@@ -162,22 +147,22 @@ def get_stores_within_5km_gps(postleitzahl: str, gps_lat: float = None, gps_lon:
             except Exception:
                 continue
 
-    return stores_map, labels_map, stadt_name, postleitzahl
+    return stores_map, labels_map, stadt_name
 
 def get_filial_adressen(postleitzahl: str, radius_km: int = 5):
-    stores_map, _, stadt_name, _ = get_stores_within_5km_gps(postleitzahl)
+    stores_map, _, stadt_name = get_stores_within_5km_v85(postleitzahl)
     return stores_map, stadt_name
 
-def get_lokale_angebote(postleitzahl: str, radius_km: int = 5, gps_lat: float = None, gps_lon: float = None):
+def get_lokale_angebote(postleitzahl: str, radius_km: int = 5):
     d = chr(46)
     gefundene = []
-    stores_map, labels_map, stadt_name, resolved_plz = get_stores_within_5km_gps(postleitzahl, gps_lat, gps_lon)
-    fb = f"{resolved_plz} {stadt_name}".strip()
+    stores_map, labels_map, stadt_name = get_stores_within_5km_v85(postleitzahl)
+    fb = f"{postleitzahl} {stadt_name}".strip()
 
     hdrs = {"User-Agent": "Mozilla/5.0", "x-clientkey": "WU/RH+PMG2xDYzrNJghhzw==", "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2="}
     for q in ["Hähnchen", "Hackfleisch", "Kartoffeln", "Pasta", "Käse", "Gemüse", "Sahne", "Tomaten"]:
         try:
-            r = requests.get(f"https://api{d}marktguru{d}de/api/v1/offers/search", params={"as": "web", "limit": 8, "offset": 0, "q": q, "zipCode": resolved_plz}, headers=hdrs, timeout=3)
+            r = requests.get(f"https://api{d}marktguru{d}de/api/v1/offers/search", params={"as": "web", "limit": 8, "offset": 0, "q": q, "zipCode": postleitzahl}, headers=hdrs, timeout=3)
             if r.status_code == 200:
                 for it in r.json().get("results", []):
                     laden = it.get("advertisers", [{}])[0].get("name", "").strip()
@@ -199,12 +184,11 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 5, gps_lat: float = 
         try:
             client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
             models = sorted([m.name.replace("models/", "") for m in client.models.list() if "flash" in m.name and not any(x in m.name for x in ["image", "audio", "tts", "embedding", "2.0", "1.5"])], reverse=True)[:2] + ["gemini-2.5-flash"]
-            coord_hint = f" (GPS: {gps_lat:.5f}, {gps_lon:.5f})" if (gps_lat and gps_lon) else ""
             if stores_map:
                 store_lines = "\n".join([f"- {labels_map.get(k, k.upper())} ({adr})" for k, adr in stores_map.items()])
                 prompt = f"Nenne für jeden dieser existierenden Supermärkte jeweils 2 typische deutsche Wochenangebote mit realistischen €-Preisen. Verwende NUR diese exakten Märkte und Adressen:\n{store_lines}\nFormat pro Zeile: Markenname (Adresse): Produkt (Menge) – X,XX €"
             else:
-                prompt = f"Liste die im 5 km Umkreis um PLZ {resolved_plz} ({stadt_name}){coord_hint} real existierenden und aktuell geöffneten Supermärkte (aus: REWE, Lidl, ALDI, Kaufland, EDEKA, Marktkauf, PENNY, Netto, NORMA, Globus, HIT) mit echter Straße, Hausnummer, PLZ, Ort und je 1 typischen Wochenangebot auf. Keine erfundenen oder geschlossenen Märkte! Format pro Zeile: Markenname (Straße Hausnummer, PLZ Ort): Produkt (Menge) – X,XX €"
+                prompt = f"Liste die im 5 km Umkreis der deutschen PLZ {postleitzahl} ({stadt_name}) real existierenden und aktuell geöffneten Supermärkte (aus: REWE, Lidl, ALDI, Kaufland, EDEKA, Marktkauf, PENNY, Netto, NORMA, Globus, HIT) mit echter Straße, Hausnummer, PLZ, Ort und je 1 typischen Wochenangebot auf. Keine erfundenen oder geschlossenen Märkte! Format pro Zeile: Markenname (Straße Hausnummer, PLZ Ort): Produkt (Menge) – X,XX €"
 
             for mn in dict.fromkeys(models):
                 try:
@@ -226,4 +210,3 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 5, gps_lat: float = 
             gefundene.append(f"{labels_map.get(k, k.upper())} ({adr}): Aktuelle Wochenangebote vor Ort")
 
     return gefundene[:35] or [f"REWE ({fb}): Aktuelle Wochenangebote", f"Lidl ({fb}): Aktuelle Wochenangebote", f"ALDI ({fb}): Aktuelle Wochenangebote", f"Netto ({fb}): Aktuelle Wochenangebote"]
-
