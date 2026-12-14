@@ -91,8 +91,11 @@ def render_einkaufsliste_mit_logos(liste_text: str):
                 f' margin-bottom:3px;">{line.replace("**", "")}</div>'
             )
     st.html(html_out + "</div>")
-@st.cache_data(ttl=86400)
-def get_verified_osm_stores_v14(postleitzahl: str, radius_km: int = 3):
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_gemini_stores_v2(postleitzahl: str, radius_km: int = 3):
+    import json
+    from google import genai
+
     d = chr(46)
     adressen_map, stadt_name = {}, ""
     try:
@@ -104,20 +107,35 @@ def get_verified_osm_stores_v14(postleitzahl: str, radius_km: int = 3):
 
     try:
         client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+        models = sorted(
+            [
+                m.name.replace("models/", "")
+                for m in client.models.list()
+                if "flash" in m.name and not any(x in m.name for x in ["image", "audio", "tts", "embedding", "aqa"])
+            ],
+            reverse=True,
+        )[:3] + ["gemini-2.5-flash"]
+
         prompt = (
             f"Liste alle aktuell geöffneten Supermärkte und Discounter "
             f"(REWE, Lidl, ALDI, Kaufland, EDEKA, Marktkauf, PENNY, Netto, NORMA, Globus, HIT) "
             f"im Umkreis von {radius_km} km um die deutsche PLZ {postleitzahl} ({stadt_name}) auf. "
             f"Nur real existierende Filialen mit echter Straße, Hausnummer, PLZ und Ort! Keine geschlossenen Märkte! "
-            f'Antworte ausschließlich als JSON: {{"Markenname": "Straße Hausnummer, PLZ Ort"}}'
+            f'Antworte ausschließlich als JSON-Objekt: {{"Markenname": "Straße Hausnummer, PLZ Ort"}}'
         )
-        resp = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
-        m = re.search(r"\{.*\}", (resp.text or ""), re.DOTALL)
-        if m:
-            for k, v in json.loads(m.group(0)).items():
-                bk = normalize_brand(k)
-                if bk and isinstance(v, str) and v.strip():
-                    adressen_map[bk] = v.strip()
+        for mn in dict.fromkeys(models):
+            try:
+                resp = client.models.generate_content(model=mn, contents=prompt)
+                m = re.search(r"\{.*\}", (resp.text or ""), re.DOTALL)
+                if m:
+                    for k, v in json.loads(m.group(0)).items():
+                        bk = normalize_brand(k)
+                        if bk and isinstance(v, str) and v.strip():
+                            adressen_map[bk] = v.strip()
+                if adressen_map:
+                    break
+            except Exception:
+                continue
     except Exception:
         pass
 
@@ -125,14 +143,14 @@ def get_verified_osm_stores_v14(postleitzahl: str, radius_km: int = 3):
 
 
 def get_filial_adressen(postleitzahl: str, radius_km: int = 3):
-    return get_verified_osm_stores_v14(postleitzahl, radius_km)
+    return get_gemini_stores_v2(postleitzahl, radius_km)
 
 
-@st.cache_data(ttl=1800)
+@st.cache_data(ttl=1800, show_spinner=False)
 def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
     d = chr(46)
     gefundene = []
-    adressen_cache, stadt_name = get_verified_osm_stores_v14(postleitzahl, radius_km)
+    adressen_cache, stadt_name = get_gemini_stores_v2(postleitzahl, radius_km)
     fb = f"{postleitzahl} {stadt_name}".strip()
     headers = {
         "User-Agent": "Mozilla/5.0",
@@ -144,7 +162,7 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
         try:
             resp = requests.get(
                 api_url,
-                params={"as": "web", "limit": 5, "offset": 0, "q": begriff, "zipCode": postleitzahl},
+                params={"as": "web", "limit": 8, "offset": 0, "q": begriff, "zipCode": postleitzahl},
                 headers=headers,
                 timeout=4,
             )
@@ -173,4 +191,3 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 3):
                 gefundene.append(f"{k.upper()} ({adr}): Aktuelle Wochenangebote vor Ort")
 
     return gefundene[:35] or [f"Lidl ({fb}): Hähnchenbrustfilet (500g) – 3,99 €"]
-
