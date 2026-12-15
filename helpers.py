@@ -93,14 +93,15 @@ def render_einkaufsliste_mit_logos(liste_text: str):
                 f' margin-bottom:3px;">{line.replace("**", "")}</div>'
             )
     st.html(html_out + "</div>")
-def get_stores_clean_v34(plz: str):
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_stores_clean_v35(plz: str):
     import json
     from google import genai
 
     d = chr(46)
     stores, city = {}, ""
     try:
-        rz = requests.get(f"https://api{d}zippopotam{d}us/de/{plz}", timeout=4)
+        rz = requests.get(f"https://api{d}zippopotam{d}us/de/{plz}", timeout=3)
         if rz.status_code == 200 and rz.json().get("places"):
             city = rz.json()["places"][0].get("place name", "").strip()
     except Exception:
@@ -108,19 +109,10 @@ def get_stores_clean_v34(plz: str):
 
     api_key = st.secrets.get("GEMINI_API_KEY", "")
     if not api_key:
-        st.sidebar.error("HIBA: Nincs GEMINI_API_KEY a Secrets-ben!")
         return stores, city
 
     try:
         client = genai.Client(api_key=api_key)
-        live_models = [
-            m.name.replace("models/", "")
-            for m in client.models.list()
-            if "flash" in m.name
-            and not any(x in m.name for x in ["image", "audio", "tts", "embedding", "aqa", "2.0", "1.5"])
-        ]
-        models = sorted(live_models, reverse=True)[:4] + ["gemini-3-flash-preview", "gemini-3.1-flash-lite-preview"]
-
         prompt = (
             f"Nenne alle real existierenden Supermärkte und Discounter "
             f"(REWE, Lidl, ALDI, Kaufland, EDEKA, Marktkauf, PENNY, Netto, NORMA, Globus, HIT) "
@@ -129,8 +121,7 @@ def get_stores_clean_v34(plz: str):
             f"(nicht {plz}, falls die Filiale in einem Nachbarbezirk liegt!) und den Ort an. "
             f'Antworte ausschließlich als JSON: {{"Markenname": "Straße Hausnummer, PLZ Ort"}}'
         )
-        last_err = ""
-        for mn in dict.fromkeys(models):
+        for mn in ["gemini-3.1-flash-lite-preview", "gemini-3-flash-preview", "gemini-flash-latest"]:
             try:
                 resp = client.models.generate_content(model=mn, contents=prompt)
                 m = re.search(r"\{.*\}", (resp.text or ""), re.DOTALL)
@@ -141,34 +132,37 @@ def get_stores_clean_v34(plz: str):
                             stores[bk] = v.strip()
                 if stores:
                     break
-            except Exception as err:
-                last_err = f"{mn}: {err}"
+            except Exception:
                 continue
-        if not stores:
-            st.sidebar.error(f"Üres válasz ({models[:2]}): {last_err[:150]}")
-    except Exception as e:
-        st.sidebar.error(f"Kliens hiba: {str(e)[:150]}")
+    except Exception:
+        pass
 
     return stores, city
 
 def get_filial_adressen(plz: str, radius_km: int = 5):
-    return get_stores_clean_v34(plz)
+    return get_stores_clean_v35(plz)
 
+@st.cache_data(ttl=3600, show_spinner=False)
 def get_lokale_angebote(plz: str, radius_km: int = 5):
+    from concurrent.futures import ThreadPoolExecutor
+
     d = chr(46)
     out = []
-    stores, city = get_stores_clean_v34(plz)
+    stores, city = get_stores_clean_v35(plz)
     fb = f"{plz} {city}".strip()
     hdrs = {
         "User-Agent": "Mozilla/5.0",
         "x-clientkey": "WU/RH+PMG2xDYzrNJghhzw==",
         "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2=",
     }
-    for q in ["REWE", "Lidl", "ALDI", "EDEKA", "Kaufland", "PENNY", "Netto", "NORMA", "Globus", "Hähnchen", "Hackfleisch"]:
+    api_url = f"https://api{d}marktguru{d}de/api/v1/offers/search"
+
+    def fetch_q(q: str):
+        items = []
         try:
             r = requests.get(
-                f"https://api{d}marktguru{d}de/api/v1/offers/search",
-                params={"as": "web", "limit": 6, "offset": 0, "q": q, "zipCode": plz},
+                api_url,
+                params={"as": "web", "limit": 8, "offset": 0, "q": q, "zipCode": plz},
                 headers=hdrs,
                 timeout=3,
             )
@@ -181,11 +175,17 @@ def get_lokale_angebote(plz: str, radius_km: int = 5):
                     adr = stores.get(bk) or fb
                     if it.get("price", 0) > 0:
                         p_str = f"{it['price']:.2f}".replace(".", ",")
-                        z = f"{lbl} ({adr}): {it.get('product', {}).get('name', q)} – {p_str} €"
-                        if z not in out:
-                            out.append(z)
+                        items.append(f"{lbl} ({adr}): {it.get('product', {}).get('name', q)} – {p_str} €")
         except Exception:
-            continue
+            pass
+        return items
+
+    queries = ["Hähnchen", "Hackfleisch", "Kartoffeln", "Pasta", "Käse", "Gemüse"]
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for res in ex.map(fetch_q, queries):
+            for z in res:
+                if z not in out:
+                    out.append(z)
 
     for bk, adr in stores.items():
         if not any(detect_chain(x.split("(")[0])[0] == bk for x in out):
