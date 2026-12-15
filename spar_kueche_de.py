@@ -137,6 +137,7 @@ with st.spinner("Lade tägliche Angebote..."):
 with st.sidebar.expander(f"🏷️ Aktuelle Angebote ({len(aktuelle_angebote)} Treffer)", expanded=True):
   for angebot in aktuelle_angebote:
     st.write(f"• {angebot}")
+  st.caption("ℹ️ *Hinweis: Für die angegebenen Preise übernehmen wir keine Haftung. Je nach Bundesland, Region und Filiale können Abweichungen auftreten.*")
 
 if "besucher_gezaehlt" not in st.session_state:
   st.session_state.besucher_gezaehlt = True
@@ -255,6 +256,7 @@ if st.session_state.ergebnis:
     st.subheader("📱 3. Einkaufsliste & PDF-Export")
     st.info("Schicke dir die Liste per WhatsApp oder drucke den gesamten Wochenplan für den Kühlschrank aus!")
     render_einkaufsliste_mit_logos(st.session_state.einkaufsliste)
+    st.caption("ℹ️ *Hinweis: Für die angegebenen Preise übernehmen wir keine Haftung. Je nach Bundesland, Region und Filiale können Abweichungen auftreten.*")
     st.write("")
     whatsapp_text = urllib.parse.quote(f"🛒 Wochen-Einkaufsliste:\n\n{st.session_state.einkaufsliste}")
     domain = "api." + "whatsapp.com"
