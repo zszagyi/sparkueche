@@ -85,33 +85,11 @@ def render_einkaufsliste_mit_logos(liste_text: str):
     st.html(html_out + "</div>")
 
 @st.cache_data(ttl=86400)
-def coord_to_street_address(lat: float, lon: float, fallback_plz: str, fallback_city: str) -> str:
-    d = chr(46)
-    try:
-        r = requests.get(
-            f"https://photon{d}komoot{d}io/reverse",
-            params={"lat": lat, "lon": lon, "lang": "de"},
-            headers={"User-Agent": "SparKuechePRO/14.0"},
-            timeout=4,
-        )
-        if r.status_code == 200 and r.json().get("features"):
-            p = r.json()["features"][0].get("properties", {})
-            st_name = (p.get("street") or "").strip()
-            hnr = (p.get("housenumber") or "").strip()
-            pc = (p.get("postcode") or fallback_plz).strip()
-            city = (p.get("city") or p.get("town") or p.get("village") or fallback_city).strip()
-            if st_name:
-                return f"{st_name} {hnr}".strip() + f", {pc} {city}".strip()
-    except Exception:
-        pass
-    return ""
-
-@st.cache_data(ttl=86400)
 def get_verified_osm_stores_v14(postleitzahl: str, radius_km: int = 5):
     d = chr(46)
     adressen_map, best_dist, stadt_name, lat, lon = {}, {}, "", None, None
     try:
-        zr = requests.get(f"https://api{d}zippopotam{d}us/de/{postleitzahl}", timeout=4)
+        zr = requests.get(f"https://api{d}zippopotam{d}us/de/{postleitzahl}", timeout=5)
         if zr.status_code == 200 and zr.json().get("places"):
             p0 = zr.json()["places"][0]
             lat, lon = float(p0["latitude"]), float(p0["longitude"])
@@ -123,13 +101,17 @@ def get_verified_osm_stores_v14(postleitzahl: str, radius_km: int = 5):
         return adressen_map, stadt_name
 
     rm = int(radius_km * 1000)
-    q = f'[out:json][timeout:12];(node["shop"~"supermarket|discount"](around:{rm},{lat},{lon});way["shop"~"supermarket|discount"](around:{rm},{lat},{lon}););out center tags;'
+    q = f'[out:json][timeout:18];nwr["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon});out center tags;'
     headers = {"User-Agent": "SparKuechePRO_Verified/14.0 (zszagyi@gmail.com)"}
     coords_to_resolve = {}
 
-    for op_url in [f"https://overpass-api{d}de/api/interpreter", f"https://overpass{d}kumi{d}systems/api/interpreter", f"https://overpass{d}private{d}coffee/api/interpreter"]:
+    for op_url in [
+        f"https://overpass-api{d}de/api/interpreter",
+        f"https://overpass{d}kumi{d}systems/api/interpreter",
+        f"https://overpass{d}private{d}coffee/api/interpreter",
+    ]:
         try:
-            resp = requests.post(op_url, data={"data": q}, headers=headers, timeout=10)
+            resp = requests.post(op_url, data={"data": q}, headers=headers, timeout=16)
             if resp.status_code == 200:
                 elements = resp.json().get("elements", [])
                 for el in elements:
@@ -184,7 +166,7 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 5):
     api_url = f"https://api{d}marktguru{d}de/api/v1/offers/search"
     for begriff in ["Hähnchen", "Hackfleisch", "Kartoffeln", "Pasta", "Käse", "Gemüse", "Sahne", "Tomaten"]:
         try:
-            resp = requests.get(api_url, params={"as": "web", "limit": 5, "offset": 0, "q": begriff, "zipCode": postleitzahl}, headers=headers, timeout=4)
+            resp = requests.get(api_url, params={"as": "web", "limit": 6, "offset": 0, "q": begriff, "zipCode": postleitzahl}, headers=headers, timeout=4)
             if resp.status_code == 200:
                 for item in resp.json().get("results", []):
                     laden = item.get("advertisers", [{}])[0].get("name", "Supermarkt")
@@ -207,4 +189,11 @@ def get_lokale_angebote(postleitzahl: str, radius_km: int = 5):
         if not any(normalize_brand(x.split("(")[0]) == k for x in gefundene):
             gefundene.append(f"{k.upper()} ({adr}): Aktuelle Wochenangebote vor Ort")
 
-    return gefundene[:35] or [f"Lidl ({fb}): Hähnchenbrustfilet (500g) – 3,99 €"]
+    if not gefundene:
+        alle_maerkte = [
+            "REWE", "Lidl", "ALDI", "Kaufland", "EDEKA",
+            "Marktkauf", "PENNY", "Netto", "NORMA", "Globus", "HIT",
+        ]
+        return [f"{m} ({fb}): Aktuelle Wochenangebote vor Ort" for m in alle_maerkte]
+
+    return gefundene[:35]
