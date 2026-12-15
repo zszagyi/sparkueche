@@ -128,7 +128,7 @@ def get_stores_gemini_v15(plz: str):
                 if "flash" in m.name and not any(x in m.name for x in ["image", "audio", "tts", "embedding", "lite"])
             ],
             reverse=True,
-        )[:2] or ["gemini-2.5-flash"]
+        )[:2] or ["gemini-3.5-flash"]
 
         prompt = (
             f"Liste alle real existierenden, aktuell geöffneten Supermärkte und Discounter "
