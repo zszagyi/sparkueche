@@ -5,9 +5,9 @@ from google import genai
 from helpers_extra import (
     erstelle_pdf,
     get_store_badge_html,
-    get_total_visitors,
     render_share_box,
 )
+import requests
 import streamlit as st
 
 ALLE_SUPERMAERKTE = [
@@ -23,6 +23,30 @@ ALLE_SUPERMAERKTE = [
     "Globus",
     "HIT",
 ]
+
+COUNTER_NS = "sparkueche_pro_de_live_v1"
+
+def get_total_visitors(increment: bool = False) -> int:
+    d = chr(46)
+    url = f"https://api{d}counterapi{d}dev/v1/{COUNTER_NS}/visits" + ("/up" if increment else "")
+    try:
+        r = requests.get(url, timeout=3)
+        if r.status_code == 200:
+            return int(r.json().get("count", 0))
+    except Exception:
+        pass
+    return 0
+
+def get_total_subscribers(increment: bool = False) -> int:
+    d = chr(46)
+    url = f"https://api{d}counterapi{d}dev/v1/{COUNTER_NS}/subscribers" + ("/up" if increment else "")
+    try:
+        r = requests.get(url, timeout=3)
+        if r.status_code == 200:
+            return int(r.json().get("count", 0))
+    except Exception:
+        pass
+    return 0
 
 def format_day_card(txt: str) -> str:
     txt = re.sub(r"\s*(\**(?:👨‍🍳\s*)?Zubereitung\s*:?\**)", r"\n\n\1", txt, flags=re.IGNORECASE)
@@ -73,8 +97,9 @@ def render_einkaufsliste_mit_logos(liste_text: str):
                 f' margin-bottom:3px;">{line.replace("**", "")}</div>'
             )
     st.html(html_out + "</div>")
+
 @st.cache_data(ttl=86400, show_spinner=False)
-def fetch_daily_offers_v41(datum_str: str) -> dict:
+def fetch_daily_offers_v44(datum_str: str) -> dict:
     api_key = st.secrets.get("GEMINI_API_KEY", "")
     if not api_key:
         return {}
@@ -117,7 +142,7 @@ def fetch_daily_offers_v41(datum_str: str) -> dict:
 
 def get_lokale_angebote(gewaehlte_maerkte: tuple = None):
     heute = datetime.date.today().isoformat()
-    offers_map = fetch_daily_offers_v41(heute)
+    offers_map = fetch_daily_offers_v44(heute)
     selected = list(gewaehlte_maerkte) if gewaehlte_maerkte else list(ALLE_SUPERMAERKTE)
     out = []
     for markt in selected:
