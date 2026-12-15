@@ -74,20 +74,34 @@ def render_einkaufsliste_mit_logos(liste_text: str):
             )
     st.html(html_out + "</div>")
 @st.cache_data(ttl=86400, show_spinner=False)
-def fetch_daily_offers_map(datum_str: str) -> dict:
+def fetch_daily_offers_v41(datum_str: str) -> dict:
     api_key = st.secrets.get("GEMINI_API_KEY", "")
     if not api_key:
         return {}
     try:
         client = genai.Client(api_key=api_key)
+        lite_list, flash_list = [], []
+        for m in client.models.list():
+            name = m.name.replace("models/", "")
+            methods = getattr(m, "supported_actions", None) or getattr(m, "supported_generation_methods", None) or []
+            if methods and "generateContent" not in methods:
+                continue
+            if any(x in name for x in ["image", "audio", "tts", "embedding", "aqa", "2.5", "2.0", "1.5"]):
+                continue
+            if "lite" in name and "flash" in name:
+                lite_list.append(name)
+            elif "flash" in name:
+                flash_list.append(name)
+        models = sorted(lite_list, reverse=True) + sorted(flash_list, reverse=True) + ["gemini-flash-latest"]
+
         prompt = (
-            f"Heute ist {datum_str}. Erstelle für diese deutschen Supermärkte "
-            f"({', '.join(ALLE_SUPERMAERKTE)}) jeweils 4 realistische, typische aktuelle Wochenangebote "
+            f"Heute ist {datum_str}. Erstelle für jeden dieser deutschen Supermärkte "
+            f"({', '.join(ALLE_SUPERMAERKTE)}) jeweils 4 realistische, aktuelle Wochenangebote "
             f"für Grundnahrungsmittel (Fleisch, Gemüse, Milchprodukte, Nudeln/Reis, Konserven) "
             f"mit exakter Packungsgröße und realistischem deutschen Angebotspreis in Euro. "
             f'Antworte ausschließlich als JSON-Objekt: {{"REWE": ["Hähnchenbrustfilet (500 g) – 4,49 €", ...]}}'
         )
-        for mn in ["gemini-3.1-flash-lite-preview", "gemini-3-flash-preview", "gemini-flash-latest"]:
+        for mn in dict.fromkeys(models[:4]):
             try:
                 resp = client.models.generate_content(model=mn, contents=prompt)
                 m = re.search(r"\{.*\}", (resp.text or ""), re.DOTALL)
@@ -103,7 +117,7 @@ def fetch_daily_offers_map(datum_str: str) -> dict:
 
 def get_lokale_angebote(gewaehlte_maerkte: tuple = None):
     heute = datetime.date.today().isoformat()
-    offers_map = fetch_daily_offers_map(heute)
+    offers_map = fetch_daily_offers_v41(heute)
     selected = list(gewaehlte_maerkte) if gewaehlte_maerkte else list(ALLE_SUPERMAERKTE)
     out = []
     for markt in selected:
@@ -115,8 +129,8 @@ def get_lokale_angebote(gewaehlte_maerkte: tuple = None):
             out.append(f"{markt}: Hähnchenbrustfilet (500 g) – 3,99 €")
             out.append(f"{markt}: Gemischtes Hackfleisch (500 g) – 2,99 €")
             out.append(f"{markt}: Speisekartoffeln (2,5 kg) – 1,99 €")
+            out.append(f"{markt}: Spaghetti / Pasta (500 g) – 0,79 €")
     return out
 
 def get_filial_adressen(plz: str = "", radius_km: int = 5):
     return {m.lower(): m for m in ALLE_SUPERMAERKTE}, ""
-
