@@ -13,7 +13,7 @@ WELCOME_TEXT = """
 """
 
 IMPRESSUM_TEXT = """
-**Angaben gemäß § 5 DDG (Digitale-Dienste-Gesetz):** 
+**Angaben gemäß § 5 DDG (Digitale-Dienste-Gesetz):**  
 
 **Inhaberin & Betreiberin:**  
 Virag Katalin Zagyi  
@@ -21,7 +21,7 @@ Mengeder Str. 676
 44359 Dortmund, Deutschland  
 
 **Programmierung & Technische Umsetzung:**  
-Zsolt Zagyi   
+Zsolt Zagyi  
 
 **Kontakt:**  
 E-Mail: zszagyi@gmail.com  
@@ -30,7 +30,9 @@ E-Mail: zszagyi@gmail.com
 Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung).  
 
 **Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV:**  
-Virag Katalin Zagyi, Mengeder Str. 676, 44359 Dortmund.  
+Virag Katalin Zagyi  
+Mengeder Str. 676  
+44359 Dortmund  
 
 ---
 
@@ -57,11 +59,15 @@ Unser Angebot enthält Links zu externen Diensten Dritter (z. B. WhatsApp, EU-St
 Plattform der EU-Kommission zur Online-Streitbeilegung (OS): https://europa.eu.  
 Wir sind nicht bereit oder verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen.
 """
-
 DSGVO_TEXT = """
 **1. Datenschutz auf einen Blick:**  
 Personenbezogene Daten werden auf dieser Webseite nur im technisch notwendigen Umfang erhoben.  
-**Verantwortliche Stelle (Art. 4 Abs. 7 DSGVO):** Virag Katalin Zagyi, Mengeder Str. 676, 44359 Dortmund, E-Mail: zszagyi@gmail.com.  
+
+**Verantwortliche Stelle (Art. 4 Abs. 7 DSGVO):**  
+Virag Katalin Zagyi  
+Mengeder Str. 676  
+44359 Dortmund  
+E-Mail: zszagyi@gmail.com  
 
 **2. KI-Analyse (Fotos & Texteingaben):**  
 Hochgeladene Fotos und Texteingaben werden ausschließlich zur Erstellung Ihres persönlichen Wochenplans und Ihrer Einkaufsliste verschlüsselt an die **Google Gemini API** (Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Irland) übertragen und nicht dauerhaft auf unseren Servern gespeichert. Bitte laden Sie keine Fotos von Personen, Gesichtern oder vertraulichen Dokumenten hoch.  
@@ -91,56 +97,66 @@ KUECHEN_MAP = {
 }
 
 def baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_modus, vorrat_text, aktuelle_angebote, zero_waste_aktiv, ablaufende_zutaten):
-  angebote_text = "\n".join(aktuelle_angebote)
-  vorrat_info = vorrat_text.strip() if vorrat_text.strip() else "Keine zusätzlichen Text-Vorräte."
-  ziel_min = int(budget_limit * 0.75)
-  napi_ar = round((budget_limit * 0.85) / max(tage, 1), 2)
+    angebote_text = "\n".join(aktuelle_angebote)
+    vorrat_info = vorrat_text.strip() if vorrat_text.strip() else "Keine zusätzlichen Vorräte angegeben."
+    hat_foto_vorrat = "Auf Foto erkannt:" in vorrat_info
+    foto_pflicht = (
+        "\n- ZWINGENDE FOTO-VORRATS-REGEL: Alle unter 'Auf Foto erkannt:' genannten Lebensmittel SIND BEREITS ZU HAUSE VORHANDEN! "
+        "Baue möglichst ALLE dieser erkannten Lebensmittel aktiv in die Rezepte der Woche ein, kennzeichne sie im Rezept mit [📸 Foto-Vorrat] und setze sie NICHT auf die Einkaufsliste!"
+        if hat_foto_vorrat
+        else ""
+    )
 
-  if budget_limit <= 35:
-    rolle = "Du bist ein sparsamer Familienkoch in Deutschland."
-    budget_rule = f"MAXIMALES BUDGET: {budget_limit},00 €. Nutze günstige Grundnahrungsmittel und Angebote."
-  elif budget_limit <= 75:
-    rolle = "Du bist ein ambitionierter Hobbykoch in Deutschland."
-    budget_rule = f"ZIEL-BUDGET: {ziel_min},00 € bis {budget_limit},00 € (ca. {napi_ar:.2f} € pro Tag). Nutze frische, vollwertige Zutaten."
-  else:
-    rolle = "Du bist ein Gourmet- & Feinkost-Küchenchef in Deutschland."
-    budget_rule = f"ZWINGENDES GOURMET-BUDGET: {ziel_min},00 € bis {budget_limit},00 € (ca. {napi_ar:.2f} € pro Tag). Plane hochwertige Delikatessen (Rinderfilet, Lachs, Garnelen, Parmesan, Vorspeise/Dessert) mit realistischen Supermarktpreisen."
+    ziel_min = int(budget_limit * 0.75)
+    napi_ar = round((budget_limit * 0.85) / max(tage, 1), 2)
 
-  zw = ""
-  if zero_waste_aktiv and budget_limit <= 75:
-    prio = f"- Verbrauche zuerst: {ablaufende_zutaten.strip()}!\n" if ablaufende_zutaten.strip() else ""
-    zw = f"RESTE-VERWERTUNG:\n{prio}- Angebrochene Packungen sinnvoll in einem zweiten Gericht nutzen ([♻️ Reste-Verwertung])."
+    if budget_limit <= 35:
+        rolle = "Du bist ein sparsamer Familienkoch in Deutschland."
+        budget_rule = f"MAXIMALES BUDGET: {budget_limit},00 €. Nutze günstige Grundnahrungsmittel und Angebote."
+    elif budget_limit <= 75:
+        rolle = "Du bist ein ambitionierter Hobbykoch in Deutschland."
+        budget_rule = f"ZIEL-BUDGET: {ziel_min},00 € bis {budget_limit},00 € (ca. {napi_ar:.2f} € pro Tag). Nutze frische, vollwertige Zutaten."
+    else:
+        rolle = "Du bist ein Gourmet- & Feinkost-Küchenchef in Deutschland."
+        budget_rule = f"ZWINGENDES GOURMET-BUDGET: {ziel_min},00 € bis {budget_limit},00 € (ca. {napi_ar:.2f} € pro Tag). Plane hochwertige Delikatessen (Rinderfilet, Lachs, Garnelen, Parmesan, Vorspeise/Dessert) mit realistischen Supermarktpreisen."
 
-  modus = "- Kaufe alles in EINEM einzigen Supermarkt aus der gewählten Liste!" if "Nur 1 Supermarkt" in einkaufs_modus else f"- {einkaufs_modus}"
-  stil = "- Plane beliebte Gerichte der deutschen Küche."
-  for key, desc in KUECHEN_MAP.items():
-    if key in ernaehrung:
-      stil = f"- {desc}"
-      break
+    zw = ""
+    if zero_waste_aktiv and budget_limit <= 75:
+        prio = f"- Verbrauche zuerst: {ablaufende_zutaten.strip()}!\n" if ablaufende_zutaten.strip() else ""
+        zw = f"RESTE-VERWERTUNG:\n{prio}- Angebrochene Packungen und erkannte Foto-Vorräte sinnvoll in den Gerichten nutzen ([♻️ Reste-Verwertung])."
 
-  return (
-      f"{rolle} Erstelle einen {tage}-Tage-Speiseplan für {personen} Personen (Küche: {ernaehrung}).\n\n"
-      f"BUDGET- & MARKT-REGEL:\n{budget_rule}\n{modus}\n\n"
-      f"KÜCHENSTIL:\n{stil}\n\nVORHANDENE ZUTATEN:\n- Text: {vorrat_info}\n- Fotos: Nur sichtbare Lebensmittel aus hochgeladenen Fotos nutzen.\n\n"
-      f"AKTUELLE SUPERMARKT-ANGEBOTE (nur diese gewählten Märkte nutzen):\n{angebote_text}\n\n{zw}\n\n"
-      f"WICHTIGE FORMAT- & ADRESS-REGELN:\n"
-      f"- Schreibe VOR JEDEM EINZELNEN TAG exakt das Trennzeichen ---TAG_START---!\n"
-      f"- Direkt unter jedem Tag MÜSSEN sofort die dazugehörigen Zutaten (mit exakten Gramm/ml/Stück für {personen} Personen) UND danach nach einer Leerzeile die Zubereitung stehen!\n"
-      f"- Schreibe nach dem letzten Tag exakt das Trennzeichen ---BILANZ_START--- für die Gesamtkosten.\n"
-      f"- ABSOLUTES VERBOT VON ERFUNDENEN ADRESSEN: Übernimm nur den Supermarkt-Namen aus der Liste oben! Schreibe NIEMALS Straßennamen, Hausnummern oder Postleitzahlen dazu!\n\n"
-      f"STRUKTUR TEIL 1:\n"
-      f"**Erkannte Vorräte zu Hause:** [Kurze Info]\n\n"
-      f"---TAG_START---\n"
-      f"### 🍽️ Tag 1: [Name des Gerichts] | 💰 ca. X,XX € (ca. X,XX € / Person)\n"
-      f"**🛒 Zutaten ({personen} Personen):**\n"
-      f"- [Zutat 1 mit exakter Menge]\n"
-      f"- [Zutat 2 mit exakter Menge]\n\n"
-      f"**👨‍🍳 Zubereitung:**\n"
-      f"[Schritt-für-Schritt Anleitung in 3–4 klaren Sätzen]\n\n"
-      f"(Wiederhole ---TAG_START--- exakt genauso für Tag 2 bis Tag {tage}!)\n\n"
-      f"---BILANZ_START---\n"
-      f"**♻️ Zero-Waste-Bilanz & Wochen-Gesamtkosten:** [Summe in € + Budget-Check]\n\n"
-      f"---LISTE_START---\n\n"
-      f"STRUKTUR TEIL 2 (Einkaufsliste fürs Handy):\n"
-      f"Sortiere nach den gewählten Supermärkten (erfinde KEINE Straßen, Hausnummern oder PLZ!). Nutze Checkboxen (☐), Packungsgröße und Preis."
-  )
+    modus = "- Kaufe alles Fehlende in EINEM einzigen Supermarkt aus der gewählten Liste!" if "Nur 1 Supermarkt" in einkaufs_modus else f"- {einkaufs_modus}"
+    stil = "- Plane beliebte Gerichte der deutschen Küche."
+    for key, desc in KUECHEN_MAP.items():
+        if key in ernaehrung:
+            stil = f"- {desc}"
+            break
+
+    return (
+        f"{rolle} Erstelle einen {tage}-Tage-Speiseplan für {personen} Personen (Küche: {ernaehrung}).\n\n"
+        f"BUDGET- & MARKT-REGEL:\n{budget_rule}\n{modus}\n\n"
+        f"KÜCHENSTIL:\n{stil}\n\n"
+        f"VORHANDENE VORRÄTE ZU HAUSE (UNBEDINGT ZUERST VERBRAUCHEN!):\n- {vorrat_info}{foto_pflicht}\n\n"
+        f"AKTUELLE SUPERMARKT-ANGEBOTE (nur diese gewählten Märkte für Zukäufe nutzen):\n{angebote_text}\n\n{zw}\n\n"
+        f"WICHTIGE FORMAT- & ADRESS-REGELN:\n"
+        f"- Schreibe VOR JEDEM EINZELNEN TAG exakt das Trennzeichen ---TAG_START---!\n"
+        f"- Direkt unter jedem Tag MÜSSEN sofort die dazugehörigen Zutaten (mit exakten Gramm/ml/Stück für {personen} Personen, Kennzeichnung ob [Vorrat] / [📸 Foto-Vorrat] oder [Einkauf: Supermarkt – ca. X,XX €]) UND danach nach einer Leerzeile die Zubereitung stehen!\n"
+        f"- Schreibe nach dem letzten Tag exakt das Trennzeichen ---BILANZ_START--- für die Gesamtkosten.\n"
+        f"- ABSOLUTES VERBOT VON ERFUNDENEN ADRESSEN: Übernimm nur den Supermarkt-Namen aus der Liste oben! Schreibe NIEMALS Straßennamen, Hausnummern oder Postleitzahlen dazu!\n\n"
+        f"STRUKTUR TEIL 1:\n"
+        f"**Erkannte & eingeplante Vorräte zu Hause:** [Liste der verwendeten Foto- & Text-Vorräte]\n\n"
+        f"---TAG_START---\n"
+        f"### 🍽️ Tag 1: [Name des Gerichts] | 💰 ca. X,XX € (ca. X,XX € / Person)\n"
+        f"**🛒 Zutaten ({personen} Personen):**\n"
+        f"- [Zutat 1 mit exakter Menge]\n"
+        f"- [Zutat 2 mit exakter Menge]\n\n"
+        f"**👨‍🍳 Zubereitung:**\n"
+        f"[Schritt-für-Schritt Anleitung in 3–4 klaren Sätzen]\n\n"
+        f"(Wiederhole ---TAG_START--- exakt genauso für Tag 2 bis Tag {tage}!)\n\n"
+        f"---BILANZ_START---\n"
+        f"**♻️ Zero-Waste-Bilanz & Wochen-Gesamtkosten:** [Summe in € + Budget-Check]\n\n"
+        f"---LISTE_START---\n\n"
+        f"STRUKTUR TEIL 2 (Einkaufsliste fürs Handy):\n"
+        f"Sortiere nach den gewählten Supermärkten (erfinde KEINE Straßen, Hausnummern oder PLZ!). Nutze Checkboxen (☐), Packungsgröße und Preis. Bereits vorhandene Foto- und Text-Vorräte gehören NICHT auf die Einkaufsliste!"
+    )
+
