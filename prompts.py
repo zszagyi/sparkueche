@@ -13,7 +13,8 @@ WELCOME_TEXT = """
 """
 
 IMPRESSUM_TEXT = """
-**Angaben gemäß § 5 DDG (Digitale-Dienste-Gesetz):**  
+**Angaben gemäß § 5 DDG (Digitale-Dienste-Gesetz):** 
+
 **Inhaberin & Betreiberin:**  
 Virag Katalin Zagyi  
 Mengeder Str. 676  
