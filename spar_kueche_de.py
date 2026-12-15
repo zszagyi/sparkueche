@@ -98,10 +98,9 @@ with st.sidebar.expander("🤝 App weiterempfehlen", expanded=False):
   render_share_box("sidebar", app_url=APP_URL)
 
 render_pro_sidebar_status()
-
 st.sidebar.header("⚙️ Einstellungen")
 plz = st.sidebar.text_input("Deine Postleitzahl (PLZ):", value="44359", max_chars=5)
-radius = st.sidebar.slider("Umkreis für Angebote (km):", 1, 15, 3)
+radius = 5
 
 st.sidebar.divider()
 personen = st.sidebar.number_input("Für wie viele Personen?", min_value=1, max_value=10, value=2)
@@ -117,10 +116,10 @@ st.sidebar.subheader("💰 Budget & Einkaufs-Modus")
 budget_limit = st.sidebar.slider("Maximales Wochenbudget für Einkäufe (€):", min_value=10, max_value=150, value=35, step=5)
 einkaufs_modus = st.sidebar.radio("Einkaufs-Strategie:", ["Alle Supermärkte (maximale Ersparnis)", "Nur 1 Supermarkt (maximal bequem)"])
 
-with st.spinner(f"Suche Supermärkte, Adressen & Angebote für PLZ {plz}..."):
+with st.spinner(f"Suche Supermärkte, Adressen & Angebote im 5 km Umkreis von {plz}..."):
   aktuelle_angebote = get_lokale_angebote(plz, radius)
 
-with st.sidebar.expander(f"📍 Angebote & Adressen in {plz} ({len(aktuelle_angebote)} Treffer)", expanded=True):
+with st.sidebar.expander(f"📍 Märkte & Angebote in {plz} – 5 km ({len(aktuelle_angebote)} Treffer)", expanded=True):
   for angebot in aktuelle_angebote:
     st.write(f"• {angebot}")
 
@@ -260,3 +259,4 @@ with col_imp:
 with col_dsgvo:
   with st.expander("🔒 Datenschutzerklärung (DSGVO)"):
     st.markdown(DSGVO_TEXT)
+
