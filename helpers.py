@@ -93,8 +93,7 @@ def render_einkaufsliste_mit_logos(liste_text: str):
                 f' margin-bottom:3px;">{line.replace("**", "")}</div>'
             )
     st.html(html_out + "</div>")
-@st.cache_data(ttl=86400, show_spinner=False)
-def get_stores_clean_v33(plz: str):
+def get_stores_clean_v34(plz: str):
     import json
     from google import genai
 
@@ -109,6 +108,7 @@ def get_stores_clean_v33(plz: str):
 
     api_key = st.secrets.get("GEMINI_API_KEY", "")
     if not api_key:
+        st.sidebar.error("HIBA: Nincs GEMINI_API_KEY a Secrets-ben!")
         return stores, city
 
     try:
@@ -129,6 +129,7 @@ def get_stores_clean_v33(plz: str):
             f"(nicht {plz}, falls die Filiale in einem Nachbarbezirk liegt!) und den Ort an. "
             f'Antworte ausschließlich als JSON: {{"Markenname": "Straße Hausnummer, PLZ Ort"}}'
         )
+        last_err = ""
         for mn in dict.fromkeys(models):
             try:
                 resp = client.models.generate_content(model=mn, contents=prompt)
@@ -140,20 +141,23 @@ def get_stores_clean_v33(plz: str):
                             stores[bk] = v.strip()
                 if stores:
                     break
-            except Exception:
+            except Exception as err:
+                last_err = f"{mn}: {err}"
                 continue
-    except Exception:
-        pass
+        if not stores:
+            st.sidebar.error(f"Üres válasz ({models[:2]}): {last_err[:150]}")
+    except Exception as e:
+        st.sidebar.error(f"Kliens hiba: {str(e)[:150]}")
 
     return stores, city
 
 def get_filial_adressen(plz: str, radius_km: int = 5):
-    return get_stores_clean_v33(plz)
+    return get_stores_clean_v34(plz)
 
 def get_lokale_angebote(plz: str, radius_km: int = 5):
     d = chr(46)
     out = []
-    stores, city = get_stores_clean_v33(plz)
+    stores, city = get_stores_clean_v34(plz)
     fb = f"{plz} {city}".strip()
     hdrs = {
         "User-Agent": "Mozilla/5.0",
@@ -188,3 +192,4 @@ def get_lokale_angebote(plz: str, radius_km: int = 5):
             out.append(f"{bk.upper()} ({adr}): Aktuelle Wochenangebote vor Ort")
 
     return out[:35] or [f"Supermärkte in {fb} (Umkreis 5 km)"]
+
