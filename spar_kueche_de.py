@@ -1,3 +1,4 @@
+import io
 import urllib.parse
 from google import genai
 from google.genai import types
@@ -182,7 +183,8 @@ if "ergebnis" not in st.session_state:
   st.session_state.ergebnis = None
 if "einkaufsliste" not in st.session_state:
   st.session_state.einkaufsliste = ""
-
+if "foto_status" not in st.session_state:
+  st.session_state.foto_status = None
 @st.cache_data(ttl=3600)
 def get_fast_gemini_models(key: str):
   c = genai.Client(api_key=key)
@@ -192,7 +194,7 @@ def get_fast_gemini_models(key: str):
     methods = getattr(m, "supported_actions", None) or getattr(m, "supported_generation_methods", None) or []
     if methods and "generateContent" not in methods:
       continue
-    if any(x in name for x in ["image", "audio", "tts", "embedding", "aqa", "2.5", "2.0", "1.5"]):
+    if any(x in name for x in ["image", "audio", "tts", "embedding", "aqa", "2.0", "1.5"]):
       continue
     if "lite" in name and "flash" in name:
       lite_list.append(name)
@@ -208,49 +210,64 @@ else:
   btn_label = "🚀 Wochenplan, Mengen, Preise & Einkaufsliste erstellen" if st.session_state.is_pro else "🎁 Kostenlosen Test-Wochenplan jetzt erstellen (1 von 1)"
   if st.button(btn_label, key="btn_run_plan", type="primary", use_container_width=True):
     try:
-      import io
       client = genai.Client(api_key=api_key)
-      prompt = baue_prompt("Deutschland", 5, tage, personen, ernaehrung, budget_limit, einkaufs_modus, vorrat_text, aktuelle_angebote, zero_waste_aktiv, ablaufende_zutaten)
-      contents = []
-      if uploaded_files:
-        for f in uploaded_files:
-          f.seek(0)
-          img = Image.open(f)
-          if img.mode != "RGB":
-            img = img.convert("RGB")
-          img.thumbnail((1280, 1280))
-          buf = io.BytesIO()
-          img.save(buf, format="JPEG", quality=85)
-          contents.append(types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg"))
+      felismert_fotok_szoveg = ""
+      st.session_state.foto_status = None
 
-        prompt = (
-            "KRITISCHE BILD-PRÜFUNG & LEBENSMITTEL-ERKENNUNG:\n"
-            "Sieh dir die beigefügten Fotos ganz genau an:\n"
-            "- Falls KEINE essbaren Lebensmittel oder Getränke auf dem Foto zu sehen sind (z.B. Personen, Tiere, Landschaft, leerer Kühlschrank, Gegenstände), "
-            "schreibe unter '**Erkannte Vorräte zu Hause:**' zwingend: '⚠️ Auf dem hochgeladenen Foto konnten keine Lebensmittel erkannt werden.'\n"
-            "- Falls Lebensmittel zu sehen sind, liste JEDES einzelne erkannte Lebensmittel konkret unter '**Erkannte Vorräte zu Hause:**' auf und verwende diese Zutaten aktiv in den Rezepten!\n\n"
-            + prompt
-        )
-      contents.append(prompt)
-
-      alle_modelle = get_fast_gemini_models(api_key) or ["gemini-flash-latest"]
       if uploaded_files:
-        flash_only = [m for m in alle_modelle if "lite" not in m]
-        jeloltek = flash_only + alle_modelle
-        cfg_list = [types.GenerateContentConfig(temperature=0.3), None]
+        with st.spinner("🔍 Analysiere Kühlschrank-Foto(s)..."):
+          img_parts = []
+          for f in uploaded_files:
+            f.seek(0)
+            img = Image.open(f)
+            if img.mode != "RGB":
+              img = img.convert("RGB")
+            img.thumbnail((1280, 1280))
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=85)
+            img_parts.append(types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg"))
+
+          vision_prompt = (
+              "Analysiere diese Fotos ganz genau. Welche essbaren Lebensmittel, Zutaten, Getränke oder Verpackungen sind darauf zu sehen? "
+              "Antworte auf Deutsch:\n"
+              "- Wenn KEINE Lebensmittel auf dem Foto zu sehen sind (z.B. Personen, Tiere, Landschaft, leerer Kühlschrank, Gegenstände), "
+              "antworte NUR mit dem exakten Wort: KEINE_LEBENSMITTEL\n"
+              "- Wenn Lebensmittel zu sehen sind, liste sie kurz und präzise mit Komma getrennt auf (z.B. 4 Eier, Milch, Gouda-Käse, 3 Tomaten, Schmand)."
+          )
+          vision_models = [m for m in (get_fast_gemini_models(api_key) or []) if "lite" not in m] + ["gemini-2.5-flash", "gemini-flash-latest"]
+          for v_model in dict.fromkeys(vision_models):
+            try:
+              v_resp = client.models.generate_content(
+                  model=v_model,
+                  contents=img_parts + [vision_prompt],
+                  config=types.GenerateContentConfig(temperature=0.1),
+              )
+              if v_resp.text and v_resp.text.strip():
+                felismert_fotok_szoveg = v_resp.text.strip()
+                break
+            except Exception:
+              continue
+
+        if not felismert_fotok_szoveg or "KEINE_LEBENSMITTEL" in felismert_fotok_szoveg.upper():
+          st.session_state.foto_status = ("warn", "⚠️ **Foto-Check:** Auf dem hochgeladenen Foto konnten keine Lebensmittel erkannt werden.")
+          kombinált_vorrat = vorrat_text
+        else:
+          st.session_state.foto_status = ("ok", f"📸 **Auf dem Foto erkannte Lebensmittel:** {felismert_fotok_szoveg}")
+          kombinált_vorrat = f"Auf Foto erkannt: {felismert_fotok_szoveg}. {vorrat_text}".strip()
       else:
-        jeloltek = alle_modelle
-        fast_cfg = types.GenerateContentConfig(temperature=0.7, thinking_config=types.ThinkingConfig(thinking_budget=0))
-        cfg_list = [fast_cfg, None]
+        kombinált_vorrat = vorrat_text
 
+      prompt = baue_prompt("Deutschland", 5, tage, personen, ernaehrung, budget_limit, einkaufs_modus, kombinált_vorrat, aktuelle_angebote, zero_waste_aktiv, ablaufende_zutaten)
+      jeloltek = get_fast_gemini_models(api_key) or ["gemini-2.5-flash", "gemini-flash-latest"]
+      fast_cfg = types.GenerateContentConfig(temperature=0.7, thinking_config=types.ThinkingConfig(thinking_budget=0))
       live_box = st.empty()
       volle_antwort, sikerult, utolso_hiba = "", False, ""
 
       for modell_nev in dict.fromkeys(jeloltek[:4]):
-        for cfg in cfg_list:
+        for cfg in [fast_cfg, None]:
           try:
             volle_antwort = ""
-            for chunk in client.models.generate_content_stream(model=modell_nev, contents=contents, config=cfg):
+            for chunk in client.models.generate_content_stream(model=modell_nev, contents=[prompt], config=cfg):
               if chunk.text:
                 volle_antwort += chunk.text
                 preview = volle_antwort.split("---LISTE_START---")[0].replace("---TAG_START---", "\n\n---\n").replace("---BILANZ_START---", "\n\n---\n")
@@ -278,6 +295,13 @@ else:
         st.session_state.ergebnis = st.session_state.einkaufsliste = volle_antwort
     except Exception as e:
       st.error(f"Es ist ein Fehler aufgetreten: {e}")
+
+if st.session_state.get("foto_status"):
+  ftype, fmsg = st.session_state.foto_status
+  if ftype == "warn":
+    st.warning(fmsg)
+  else:
+    st.success(fmsg)
 
 if st.session_state.ergebnis:
   st.divider()
@@ -309,3 +333,4 @@ with col_imp:
 with col_dsgvo:
   with st.expander("🔒 Datenschutzerklärung (DSGVO)"):
     st.markdown(DSGVO_TEXT)
+
