@@ -66,7 +66,8 @@ st.markdown("""
 def show_welcome_dialog():
   st.markdown("""
 ### So sparst du jede Woche bares Geld & vermeidest Lebensmittelverschwendung:
-1. **🛒 Supermärkte & Einstellungen wählen (links):** Hake **1 oder mehrere Supermärkte** an, in denen du einkaufen möchtest, sowie Personenzahl, Tage (1–7), dein **Wochenbudget** sowie deine Lieblingsküche.
+1. **🛒 Supermärkte & Einstellungen wählen (links):** Hake **1 oder mehrere Supermärkte** an, in denen du einkaufen möchtest, wähle Personenzahl, Tage (1–7), dein **Wochenbudget** sowie deine Lieblingsküche:  
+   🇩🇪 *Deutsch* • 🇭🇺 *Ungarisch* • 🇵🇱 *Polnisch* • 🇹🇷 *Türkisch* • 🇬🇷 *Griechisch* • 🇮🇹 *Italienisch* • 🇨🇳 *Chinesisch* • 🇧🇦 *Bosnisch* • 🇷🇴 *Rumänisch* • 🥗 *Vegetarisch*
 2. **📸 Vorräte & Kühlschrank-Fotos angeben:** Lade ein Foto deines offenen Kühlschranks hoch oder schreibe auf, was dringend verbraucht werden muss.
 3. **🏷️ Echte Supermarkt-Angebote kombinieren:** Unsere KI kombiniert deine Vorräte mit den **aktuellen Wochenangeboten deiner gewählten Märkte** – auf Wunsch sogar **nur aus einem einzigen Supermarkt**!
 4. **📲 Einkaufsliste & PDF-Export:** Du erhältst einen Wochenplan mit exakten Gramm-Angaben, Preisen pro Portion, **WhatsApp-Einkaufsliste** und **PDF zum Ausdrucken**.
