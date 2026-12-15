@@ -101,59 +101,85 @@ def render_einkaufsliste_mit_logos(liste_text: str):
             )
     st.html(html_out + "</div>")
 @st.cache_data(ttl=86400, show_spinner=False)
-def get_stores_google_places(plz: str):
+def get_stores_photon_v20(plz: str):
     d = chr(46)
-    stores, city = {}, ""
+    stores, city, lat, lon = {}, "", None, None
+    hdrs = {"User-Agent": "SparKuechePRO/20.0"}
+
+    # 1. A keresett PLZ középpontja
     try:
-        rz = requests.get(f"https://api{d}zippopotam{d}us/de/{plz}", timeout=4)
-        if rz.status_code == 200 and rz.json().get("places"):
-            city = rz.json()["places"][0].get("place name", "").strip()
+        rp = requests.get(
+            f"https://photon{d}komoot{d}io/api",
+            params={"q": f"{plz} Deutschland", "limit": 1, "lang": "de"},
+            headers=hdrs,
+            timeout=4,
+        )
+        if rp.status_code == 200 and rp.json().get("features"):
+            feat = rp.json()["features"][0]
+            c = feat["geometry"]["coordinates"]
+            p = feat.get("properties", {})
+            lat, lon = float(c[1]), float(c[0])
+            city = (p.get("city") or p.get("town") or p.get("village") or p.get("name") or "").strip()
     except Exception:
         pass
 
-    api_key = st.secrets.get("GEMINI_API_KEY", "")
-    if not api_key:
-        st.sidebar.warning("⚠️ GEMINI_API_KEY fehlt in Streamlit Secrets.")
+    if lat is None:
         return stores, city
 
-    url = f"https://places{d}googleapis{d}com/v1/places:searchText"
-    headers = {
-        "Content-Type": "application/json",
-        "X-Goog-Api-Key": api_key,
-        "X-Goog-FieldMask": "places.displayName,places.formattedAddress,places.businessStatus",
-    }
-    payload = {
-        "textQuery": f"Supermarkt Discounter REWE Lidl ALDI EDEKA Kaufland PENNY Netto NORMA Globus in {plz} {city} Deutschland",
-        "languageCode": "de",
-        "maxResultCount": 20,
-    }
-    try:
-        r = requests.post(url, json=payload, headers=headers, timeout=6)
-        if r.status_code == 200:
-            for p in r.json().get("places", []):
-                if p.get("businessStatus") != "OPERATIONAL":
-                    continue
-                name = p.get("displayName", {}).get("text", "").strip()
-                adr = p.get("formattedAddress", "").replace(", Deutschland", "").strip()
-                bk = normalize_brand(name)
-                if bk in SUPERMARKET_KEYS and bk not in stores and adr:
-                    stores[bk] = adr
-        else:
-            err_msg = r.json().get("error", {}).get("message", str(r.status_code))
-            st.sidebar.warning(f"Places API Hinweis: {err_msg[:120]}")
-    except Exception as e:
-        st.sidebar.warning(f"Verbindungs-Hinweis: {str(e)[:120]}")
+    # 2. Márkánkénti célzott keresés 5 km-es körzetben saját PLZ-vel és utcával
+    chains = [
+        ("rewe", "REWE"),
+        ("lidl", "Lidl"),
+        ("aldi", "ALDI"),
+        ("edeka", "EDEKA"),
+        ("kaufland", "Kaufland"),
+        ("penny", "PENNY"),
+        ("netto", "Netto"),
+        ("norma", "NORMA"),
+        ("globus", "Globus"),
+        ("marktkauf", "Marktkauf"),
+        ("hit", "HIT"),
+    ]
+    for bk, label in chains:
+        try:
+            r = requests.get(
+                f"https://photon{d}komoot{d}io/api",
+                params={"q": f"{label} {city or plz}", "lat": lat, "lon": lon, "limit": 8, "lang": "de"},
+                headers=hdrs,
+                timeout=3,
+            )
+            if r.status_code == 200:
+                best_km = 5.1
+                for f in r.json().get("features", []):
+                    p = f.get("properties", {})
+                    if (p.get("osm_value") or "").lower() in ("disused", "abandoned", "was", "demolished"):
+                        continue
+                    if normalize_brand(p.get("name") or p.get("brand") or "") != bk:
+                        continue
+                    c = f.get("geometry", {}).get("coordinates", [])
+                    if len(c) < 2:
+                        continue
+                    km = calc_km(lat, lon, float(c[1]), float(c[0]))
+                    st_n = (p.get("street") or "").strip()
+                    hn_n = (p.get("housenumber") or "").strip()
+                    pc_n = str(p.get("postcode") or "").strip()
+                    ct_n = (p.get("city") or p.get("town") or p.get("village") or city).strip()
+                    if km <= 5.0 and km < best_km and st_n and len(pc_n) == 5 and pc_n.isdigit():
+                        best_km = km
+                        stores[bk] = f"{st_n} {hn_n}".strip() + f", {pc_n} {ct_n}".strip()
+        except Exception:
+            continue
 
     return stores, city
 
 def get_filial_adressen(plz: str, radius_km: int = 5):
-    return get_stores_google_places(plz)
+    return get_stores_photon_v20(plz)
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def get_lokale_angebote(plz: str, radius_km: int = 5):
     d = chr(46)
     out = []
-    stores, city = get_stores_google_places(plz)
+    stores, city = get_stores_photon_v20(plz)
     fb = f"{plz} {city}".strip()
     hdrs = {
         "User-Agent": "Mozilla/5.0",
@@ -176,9 +202,9 @@ def get_lokale_angebote(plz: str, radius_km: int = 5):
                 for it in r.json().get("results", []):
                     laden = it.get("advertisers", [{}])[0].get("name", "").strip()
                     bk = normalize_brand(laden)
-                    if bk not in SUPERMARKET_KEYS or (stores and bk not in stores):
+                    if bk not in SUPERMARKET_KEYS or bk not in stores:
                         continue
-                    adr = stores.get(bk) or fb
+                    adr = stores[bk]
                     if it.get("price", 0) > 0:
                         p_str = f"{it['price']:.2f}".replace(".", ",")
                         z = f"{laden} ({adr}): {it.get('product', {}).get('name', q)} – {p_str} €"
@@ -192,4 +218,3 @@ def get_lokale_angebote(plz: str, radius_km: int = 5):
             out.append(f"{k.upper()} ({adr}): Aktuelle Wochenangebote vor Ort")
 
     return out[:35] or [f"Supermärkte in {fb} (Umkreis 5 km)"]
-
