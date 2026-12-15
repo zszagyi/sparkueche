@@ -208,30 +208,36 @@ else:
   btn_label = "🚀 Wochenplan, Mengen, Preise & Einkaufsliste erstellen" if st.session_state.is_pro else "🎁 Kostenlosen Test-Wochenplan jetzt erstellen (1 von 1)"
   if st.button(btn_label, key="btn_run_plan", type="primary", use_container_width=True):
     try:
+      import io
       client = genai.Client(api_key=api_key)
       prompt = baue_prompt("Deutschland", 5, tage, personen, ernaehrung, budget_limit, einkaufs_modus, vorrat_text, aktuelle_angebote, zero_waste_aktiv, ablaufende_zutaten)
       contents = []
       if uploaded_files:
-        prompt = (
-            "WICHTIGE BILD-ANALYSE-AUFGABE:\n"
-            "Analysiere zuerst SEHR GENAU alle hochgeladenen Kühlschrank- bzw. Vorratsfotos! "
-            "Erkenne jedes einzelne sichtbare Lebensmittel, Gemüse, Obst, Milchprodukte, Fleisch, Wurst, Eier, Gläser, Flaschen und Verpackungen "
-            "und liste sie unter '**Erkannte Vorräte zu Hause:**' konkret auf. Nutze diese erkannten Lebensmittel aktiv im Wochenplan!\n\n"
-            + prompt
-        )
         for f in uploaded_files:
+          f.seek(0)
           img = Image.open(f)
           if img.mode != "RGB":
             img = img.convert("RGB")
           img.thumbnail((1280, 1280))
-          contents.append(img)
+          buf = io.BytesIO()
+          img.save(buf, format="JPEG", quality=85)
+          contents.append(types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg"))
+
+        prompt = (
+            "KRITISCHE BILD-PRÜFUNG & LEBENSMITTEL-ERKENNUNG:\n"
+            "Sieh dir die beigefügten Fotos ganz genau an:\n"
+            "- Falls KEINE essbaren Lebensmittel oder Getränke auf dem Foto zu sehen sind (z.B. Personen, Tiere, Landschaft, leerer Kühlschrank, Gegenstände), "
+            "schreibe unter '**Erkannte Vorräte zu Hause:**' zwingend: '⚠️ Auf dem hochgeladenen Foto konnten keine Lebensmittel erkannt werden.'\n"
+            "- Falls Lebensmittel zu sehen sind, liste JEDES einzelne erkannte Lebensmittel konkret unter '**Erkannte Vorräte zu Hause:**' auf und verwende diese Zutaten aktiv in den Rezepten!\n\n"
+            + prompt
+        )
       contents.append(prompt)
 
       alle_modelle = get_fast_gemini_models(api_key) or ["gemini-flash-latest"]
       if uploaded_files:
         flash_only = [m for m in alle_modelle if "lite" not in m]
         jeloltek = flash_only + alle_modelle
-        cfg_list = [types.GenerateContentConfig(temperature=0.4), None]
+        cfg_list = [types.GenerateContentConfig(temperature=0.3), None]
       else:
         jeloltek = alle_modelle
         fast_cfg = types.GenerateContentConfig(temperature=0.7, thinking_config=types.ThinkingConfig(thinking_budget=0))
@@ -299,8 +305,8 @@ st.caption("© 2026 SparKüche PRO – Alle Rechte vorbehalten.")
 col_imp, col_dsgvo = st.columns(2)
 with col_imp:
   with st.expander("⚖️ Impressum (Angaben gemäß § 5 DDG)"):
-    st.markdown(IMPRESSUM_TEXT)
+st.markdown(IMPRESSUM_TEXT)
 with col_dsgvo:
-  with st.expander("🔒 Datenschutzerklärung (DSGVO)"):
-    st.markdown(DSGVO_TEXT)
+with st.expander("🔒 Datenschutzerklärung (DSGVO)"):
+st.markdown(DSGVO_TEXT)
 
