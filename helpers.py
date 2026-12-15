@@ -101,13 +101,13 @@ def render_einkaufsliste_mit_logos(liste_text: str):
             )
     st.html(html_out + "</div>")
 @st.cache_data(ttl=86400, show_spinner=False)
-def resolve_coord_v22(elat: float, elon: float, fallback_city: str) -> str:
+def resolve_coord_v23(elat: float, elon: float, fallback_city: str) -> str:
     d = chr(46)
     try:
         r = requests.get(
             f"https://photon{d}komoot{d}io/reverse",
             params={"lat": elat, "lon": elon, "lang": "de"},
-            headers={"User-Agent": "SparKuechePRO/22.0"},
+            headers={"User-Agent": "SparKuechePRO/23.0"},
             timeout=3,
         )
         if r.status_code == 200 and r.json().get("features"):
@@ -123,10 +123,10 @@ def resolve_coord_v22(elat: float, elon: float, fallback_city: str) -> str:
     return ""
 
 @st.cache_data(ttl=86400, show_spinner=False)
-def get_stores_hybrid_v22(plz: str):
+def get_stores_hybrid_v23(plz: str):
     d = chr(46)
     stores, best_d, city, lat, lon = {}, {}, "", None, None
-    hdrs = {"User-Agent": "SparKuechePRO/22.0 (zszagyi@gmail.com)"}
+    hdrs = {"User-Agent": "SparKuechePRO/23.0 (zszagyi@gmail.com)"}
 
     try:
         rp = requests.get(
@@ -172,7 +172,7 @@ def get_stores_hybrid_v22(plz: str):
                             hn_s = t.get("addr:housenumber", "").strip()
                             pc_s = t.get("addr:postcode", "").strip()
                             ct_s = t.get("addr:city", city).strip()
-                            adr = f"{st_s} {hn_s}, {pc_s} {ct_s}".strip(", ") if (st_s and len(pc_s) == 5 and pc_s.isdigit()) else resolve_coord_v22(float(elat), float(elon), ct_s)
+                            adr = f"{st_s} {hn_s}, {pc_s} {ct_s}".strip(", ") if (st_s and len(pc_s) == 5 and pc_s.isdigit()) else resolve_coord_v23(float(elat), float(elon), ct_s)
                             if adr:
                                 best_d[bk] = km
                                 stores[bk] = adr
@@ -180,7 +180,6 @@ def get_stores_hybrid_v22(plz: str):
                     break
         except Exception:
             continue
-
     for bk, label in [
         ("rewe", "REWE"), ("lidl", "Lidl"), ("aldi", "ALDI"), ("edeka", "EDEKA"),
         ("kaufland", "Kaufland"), ("penny", "PENNY"), ("netto", "Netto"),
@@ -220,13 +219,13 @@ def get_stores_hybrid_v22(plz: str):
     return stores, city
 
 def get_filial_adressen(plz: str, radius_km: int = 5):
-    return get_stores_hybrid_v22(plz)
+    return get_stores_hybrid_v23(plz)
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def get_lokale_angebote(plz: str, radius_km: int = 5):
     d = chr(46)
     out = []
-    stores, city = get_stores_hybrid_v22(plz)
+    stores, city = get_stores_hybrid_v23(plz)
     fb = f"{plz} {city}".strip()
     hdrs = {
         "User-Agent": "Mozilla/5.0",
@@ -261,3 +260,4 @@ def get_lokale_angebote(plz: str, radius_km: int = 5):
             out.append(f"{k.upper()} ({adr}): Aktuelle Wochenangebote vor Ort")
 
     return out[:35] or [f"Supermärkte in {fb} (Umkreis 5 km)"]
+
