@@ -97,8 +97,7 @@ def render_einkaufsliste_mit_logos(liste_text: str):
                 f' margin-bottom:3px;">{line.replace("**", "")}</div>'
             )
     st.html(html_out + "</div>")
-@st.cache_data(ttl=86400, show_spinner=False)
-def get_plz_city_v15(plz: str) -> str:
+def get_plz_city_v17(plz: str) -> str:
     d = chr(46)
     try:
         r = requests.get(f"https://api{d}zippopotam{d}us/de/{plz}", timeout=4)
@@ -108,27 +107,26 @@ def get_plz_city_v15(plz: str) -> str:
         pass
     return ""
 
-@st.cache_data(ttl=86400, show_spinner=False)
-def get_stores_gemini_v15(plz: str):
+def get_stores_gemini_v17(plz: str):
     import json
     from google import genai
 
     stores = {}
-    city = get_plz_city_v15(plz)
+    city = get_plz_city_v17(plz)
     api_key = st.secrets.get("GEMINI_API_KEY", "")
     if not api_key:
+        st.sidebar.warning("⚠️ GEMINI_API_KEY fehlt in Secrets.")
         return stores, city
 
     try:
         client = genai.Client(api_key=api_key)
-        models = sorted(
-            [
-                m.name.replace("models/", "")
-                for m in client.models.list()
-                if "flash" in m.name and not any(x in m.name for x in ["image", "audio", "tts", "embedding", "lite"])
-            ],
-            reverse=True,
-        )[:2] or ["gemini-3.5-flash"]
+        live_flash = [
+            m.name.replace("models/", "")
+            for m in client.models.list()
+            if "flash" in m.name
+            and not any(x in m.name for x in ["image", "audio", "tts", "embedding", "aqa", "2.5", "2.0", "1.5"])
+        ]
+        models = sorted(live_flash, reverse=True)[:4] + ["gemini-flash-latest"]
 
         prompt = (
             f"Liste alle real existierenden, aktuell geöffneten Supermärkte und Discounter "
@@ -139,6 +137,7 @@ def get_stores_gemini_v15(plz: str):
             f"Keine erfundenen oder geschlossenen Märkte! "
             f'Antworte ausschließlich als JSON-Objekt: {{"Markenname": "Straße Hausnummer, PLZ Ort"}}'
         )
+        last_err = ""
         for mn in dict.fromkeys(models):
             try:
                 resp = client.models.generate_content(model=mn, contents=prompt)
@@ -150,21 +149,24 @@ def get_stores_gemini_v15(plz: str):
                             stores[bk] = v.strip()
                 if stores:
                     break
-            except Exception:
+            except Exception as err:
+                last_err = f"{mn}: {err}"
                 continue
-    except Exception:
-        pass
+        if not stores and last_err:
+            st.sidebar.warning(f"Gemini-Info: {last_err[:120]}")
+    except Exception as e:
+        st.sidebar.warning(f"API-Info: {str(e)[:120]}")
 
     return stores, city
 
 def get_filial_adressen(plz: str, radius_km: int = 5):
-    return get_stores_gemini_v15(plz)
+    return get_stores_gemini_v17(plz)
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def get_lokale_angebote(plz: str, radius_km: int = 5):
     d = chr(46)
     out = []
-    stores, city = get_stores_gemini_v15(plz)
+    stores, city = get_stores_gemini_v17(plz)
     fb = f"{plz} {city}".strip()
     hdrs = {
         "User-Agent": "Mozilla/5.0",
