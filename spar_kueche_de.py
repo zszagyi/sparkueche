@@ -65,9 +65,9 @@ st.markdown("""
 def show_welcome_dialog():
   st.markdown("""
 ### So sparst du jede Woche bares Geld & vermeidest Lebensmittelverschwendung:
-1. **🛒 Supermärkte & Einstellungen wählen (links):** Wähle **1 oder mehrere Supermärkte** aus, in denen du einkaufen möchtest, sowie Personenzahl, Tage (1–7), dein **Wochenbudget** und deine Lieblingsküche.
+1. **🛒 Supermärkte & Einstellungen wählen (links):** Hake **1 oder mehrere Supermärkte** an, in denen du einkaufen möchtest, sowie Personenzahl, Tage (1–7), dein **Wochenbudget** und deine Lieblingsküche.
 2. **📸 Vorräte & Kühlschrank-Fotos angeben:** Lade ein Foto deines offenen Kühlschranks hoch oder schreibe auf, was dringend verbraucht werden muss.
-3. **🏷️ Echte Supermarkt-Angebote kombinieren:** Unsere KI kombiniert deine Vorräte mit den **aktuellen Wochenangeboten deiner gewählten Märkte** – auf Wunsch sogar **nur aus einem einzigen Supermarkt**!
+3. **🏷️ Echte Supermarkt-Angebote kombinieren:** Unsere KI kombiniert deine Vorräte mit den **täglichen Angeboten deiner gewählten Märkte** – auf Wunsch sogar **nur aus einem einzigen Supermarkt**!
 4. **📲 Einkaufsliste & PDF-Export:** Du erhältst einen Wochenplan mit exakten Gramm-Angaben, Preisen pro Portion, **WhatsApp-Einkaufsliste** und **PDF zum Ausdrucken**.
 """)
   st.info("🎁 **1x kostenlos testen!** Danach einmalig nur **5,00 €** für unbegrenzten Zugriff (kein Abo!).")
@@ -82,7 +82,7 @@ if "welcome_shown" not in st.session_state:
 st.markdown("""
 <div class="hero-banner">
   <h1>🛒 SparKüche PRO – Dein smarter Wochenplaner & Reste-Retter</h1>
-  <p>Plane deine Woche mit deinen Vorräten & <strong>echten Supermarkt-Angeboten</strong> – für die <strong>deutsche, ungarische, polnische, türkische, griechische, italienische, chinesische, bosnische & rumänische Küche</strong>!</p>
+  <p>Plane deine Woche mit deinen Vorräten & <strong>aktuellen Supermarkt-Angeboten</strong> – für die <strong>deutsche, ungarische, polnische, türkische, griechische, italienische, chinesische, bosnische & rumänische Küche</strong>!</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -111,12 +111,18 @@ ernaehrung = st.sidebar.selectbox("Küche / Ernährungsweise:", [
 st.sidebar.divider()
 st.sidebar.subheader("💰 Budget & Supermärkte")
 budget_limit = st.sidebar.slider("Maximales Wochenbudget für Einkäufe (€):", min_value=10, max_value=150, value=35, step=5)
-gewaehlte_maerkte = st.sidebar.multiselect(
-    "Supermärkte auswählen (1 oder mehrere kombinieren):",
-    options=ALLE_SUPERMAERKTE,
-    default=["REWE", "Lidl", "ALDI", "Kaufland", "EDEKA", "PENNY", "Netto"],
-)
+
+st.sidebar.markdown("**🛒 Supermärkte auswählen (abhaken):**")
+default_checked = {"REWE", "Lidl", "ALDI", "Kaufland", "EDEKA", "PENNY", "Netto"}
+gewaehlte_maerkte = []
+sb_cols = st.sidebar.columns(2)
+for idx, markt in enumerate(ALLE_SUPERMAERKTE):
+  with sb_cols[idx % 2]:
+    if st.checkbox(markt, value=(markt in default_checked), key=f"chk_markt_{markt}"):
+      gewaehlte_maerkte.append(markt)
+
 if not gewaehlte_maerkte:
+  st.sidebar.warning("⚠️ Bitte mindestens 1 Supermarkt anhaken!")
   gewaehlte_maerkte = ["Lidl"]
 
 einkaufs_modus = (
@@ -125,7 +131,7 @@ einkaufs_modus = (
     else f"Nur folgende Märkte kombinieren: {', '.join(gewaehlte_maerkte)}"
 )
 
-with st.spinner("Lade aktuelle Angebote..."):
+with st.spinner("Lade tägliche Angebote..."):
   aktuelle_angebote = get_lokale_angebote(tuple(gewaehlte_maerkte))
 
 with st.sidebar.expander(f"🏷️ Aktuelle Angebote ({len(aktuelle_angebote)} Treffer)", expanded=True):
