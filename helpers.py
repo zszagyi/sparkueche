@@ -110,58 +110,18 @@ def get_official_plz_city(plz_code: str) -> str:
         pass
     return ""
 
-@st.cache_data(ttl=86400, show_spinner=False)
-def resolve_store_address_v11(brand_label: str, b_key: str, elat: float, elon: float, fallback_city: str) -> str:
-    d = chr(46)
-    hdrs = {"User-Agent": "SparKuechePRO_ExactAdr/11.0 (zszagyi@gmail.com)"}
-
-    try:
-        rp = requests.get(
-            f"https://photon{d}komoot{d}io/api",
-            params={"q": brand_label, "lat": elat, "lon": elon, "limit": 5, "lang": "de"},
-            headers=hdrs,
-            timeout=3,
-        )
-        if rp.status_code == 200:
-            for feat in rp.json().get("features", []):
-                p = feat.get("properties", {})
-                if normalize_brand(p.get("name") or p.get("brand") or "") != b_key:
-                    continue
-                c = feat.get("geometry", {}).get("coordinates", [])
-                if len(c) >= 2 and calc_km(elat, elon, float(c[1]), float(c[0])) <= 0.25:
-                    st_n = (p.get("street") or "").strip()
-                    hn_n = (p.get("housenumber") or "").strip()
-                    pc_n = str(p.get("postcode") or "").strip()
-                    ct_n = (p.get("city") or p.get("town") or p.get("village") or fallback_city).strip()
-                    if st_n and len(pc_n) == 5 and pc_n.isdigit():
-                        real_ct = get_official_plz_city(pc_n) or ct_n
-                        return f"{st_n} {hn_n}".strip() + f", {pc_n} {real_ct}".strip()
-    except Exception:
-        pass
-
-    try:
-        rn = requests.get(
-            f"https://nominatim{d}openstreetmap{d}org/reverse",
-            params={"lat": elat, "lon": elon, "format": "jsonv2", "addressdetails": 1, "accept-language": "de"},
-            headers=hdrs,
-            timeout=4,
-        )
-        if rn.status_code == 200:
-            a = rn.json().get("address", {})
-            road = (a.get("road") or a.get("pedestrian") or a.get("footway") or "").strip()
-            hnr = (a.get("house_number") or "").strip()
-            pc = str(a.get("postcode") or "").strip()
-            ct = (a.get("city") or a.get("town") or a.get("village") or a.get("municipality") or fallback_city).strip()
-            if road and len(pc) == 5 and pc.isdigit():
-                real_ct = get_official_plz_city(pc) or ct
-                return f"{road} {hnr}".strip() + f", {pc} {real_ct}".strip()
-    except Exception:
-        pass
-
-    return ""
+def find_nearest_building_adr(elat: float, elon: float, addr_nodes: list) -> tuple:
+    best_km = 0.08
+    best_data = ("", "", "", "")
+    for alat, alon, st_s, hn_s, pc_s, ct_s in addr_nodes:
+        km = calc_km(elat, elon, alat, alon)
+        if km < best_km:
+            best_km = km
+            best_data = (st_s, hn_s, pc_s, ct_s)
+    return best_data
 
 @st.cache_data(ttl=86400, show_spinner=False)
-def get_stores_osm_v11(plz: str):
+def get_stores_osm_v12(plz: str):
     d = chr(46)
     stores, best_d, city, lat, lon = {}, {}, "", None, None
     try:
@@ -177,56 +137,68 @@ def get_stores_osm_v11(plz: str):
         return stores, city
 
     q = (
-        f'[out:json][timeout:12];'
-        f'nwr["shop"~"supermarket|discount|department_store|hypermarket"]'
-        f'(around:5000,{lat},{lon});out center tags;'
+        f'[out:json][timeout:15];('
+        f'nwr["shop"~"supermarket|discount|department_store|hypermarket"](around:5000,{lat},{lon});'
+        f'nwr["addr:street"]["addr:postcode"](around:5000,{lat},{lon});'
+        f');out center tags;'
     )
     closed_keys = ("disused:shop", "abandoned:shop", "was:shop", "demolished:shop", "end_date")
+    shop_items = []
+    addr_nodes = []
+
     try:
         resp = requests.post(
             f"https://overpass-api{d}de/api/interpreter",
             data={"data": q},
-            headers={"User-Agent": "SparKuechePRO_ExactAdr/11.0 (zszagyi@gmail.com)"},
-            timeout=10,
+            headers={"User-Agent": "SparKuechePRO_BuildingMatch/12.0 (zszagyi@gmail.com)"},
+            timeout=14,
         )
         if resp.status_code == 200:
             for el in resp.json().get("elements", []):
                 t = el.get("tags", {})
-                if any(t.get(k) for k in closed_keys) or t.get("opening_hours") == "off":
-                    continue
-                rn = (t.get("brand") or t.get("operator") or t.get("name") or "").strip()
-                bk = normalize_brand(rn)
                 elat = el.get("lat") or el.get("center", {}).get("lat")
                 elon = el.get("lon") or el.get("center", {}).get("lon")
-                if bk in SUPERMARKET_KEYS and elat and elon:
-                    km = calc_km(lat, lon, float(elat), float(elon))
-                    if km <= 5.0 and (bk not in best_d or km < best_d[bk]):
-                        st_s = t.get("addr:street", "").strip()
-                        hn_s = t.get("addr:housenumber", "").strip()
-                        pc_s = t.get("addr:postcode", "").strip()
-                        ct_s = t.get("addr:city", "").strip()
-                        lbl = (t.get("brand") or t.get("name") or rn).strip()
-                        verified_adr = ""
-                        if st_s and len(pc_s) == 5 and pc_s.isdigit():
-                            real_city = get_official_plz_city(pc_s) or ct_s or city
-                            verified_adr = f"{st_s} {hn_s}".strip() + f", {pc_s} {real_city}".strip()
-                        if not verified_adr:
-                            verified_adr = resolve_store_address_v11(lbl, bk, float(elat), float(elon), city)
-                        if verified_adr:
-                            best_d[bk] = km
-                            stores[bk] = verified_adr
+                if not (elat and elon):
+                    continue
+                elat, elon = float(elat), float(elon)
+
+                st_s = t.get("addr:street", "").strip()
+                hn_s = t.get("addr:housenumber", "").strip()
+                pc_s = t.get("addr:postcode", "").strip()
+                ct_s = t.get("addr:city", "").strip()
+
+                if st_s and len(pc_s) == 5 and pc_s.isdigit():
+                    addr_nodes.append((elat, elon, st_s, hn_s, pc_s, ct_s))
+
+                if t.get("shop") and not any(t.get(k) for k in closed_keys) and t.get("opening_hours") != "off":
+                    rn = (t.get("brand") or t.get("operator") or t.get("name") or "").strip()
+                    bk = normalize_brand(rn)
+                    if bk in SUPERMARKET_KEYS:
+                        shop_items.append((bk, elat, elon, st_s, hn_s, pc_s, ct_s))
+
+            for bk, elat, elon, st_s, hn_s, pc_s, ct_s in shop_items:
+                km = calc_km(lat, lon, elat, elon)
+                if km > 5.0:
+                    continue
+                if not (st_s and len(pc_s) == 5 and pc_s.isdigit()):
+                    st_s, hn_s, pc_s, ct_s = find_nearest_building_adr(elat, elon, addr_nodes)
+                if st_s and len(pc_s) == 5 and pc_s.isdigit():
+                    if bk not in best_d or km < best_d[bk]:
+                        best_d[bk] = km
+                        real_city = ct_s or get_official_plz_city(pc_s) or city
+                        stores[bk] = f"{st_s} {hn_s}".strip() + f", {pc_s} {real_city}".strip()
     except Exception:
         pass
     return stores, city
 
 def get_filial_adressen(plz: str, radius_km: int = 5):
-    return get_stores_osm_v11(plz)
+    return get_stores_osm_v12(plz)
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def get_lokale_angebote(plz: str, radius_km: int = 5):
     d = chr(46)
     out = []
-    stores, city = get_stores_osm_v11(plz)
+    stores, city = get_stores_osm_v12(plz)
     fb = f"{plz} {city}".strip()
     hdrs = {
         "User-Agent": "Mozilla/5.0",
