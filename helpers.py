@@ -98,24 +98,11 @@ def render_einkaufsliste_mit_logos(liste_text: str):
                 f' margin-bottom:3px;">{line.replace("**", "")}</div>'
             )
     st.html(html_out + "</div>")
-@st.cache_data(ttl=86400, show_spinner=False)
-def get_plz_city_v36(plz: str) -> str:
-    d = chr(46)
-    try:
-        rz = requests.get(f"https://api{d}zippopotam{d}us/de/{plz}", timeout=3)
-        if rz.status_code == 200 and rz.json().get("places"):
-            return rz.json()["places"][0].get("place name", "").strip()
-    except Exception:
-        pass
-    return ""
-
 @st.cache_data(ttl=3600, show_spinner=False)
-def get_lokale_angebote(plz: str, gewaehlte_maerkte: tuple = None):
+def get_lokale_angebote(gewaehlte_maerkte: tuple = None):
     from concurrent.futures import ThreadPoolExecutor
 
     d = chr(46)
-    city = get_plz_city_v36(plz)
-    fb = f"{plz} {city}".strip()
     allowed = {detect_chain(m)[0] for m in (gewaehlte_maerkte or ALLE_SUPERMAERKTE) if detect_chain(m)[0]}
     if not allowed:
         allowed = {detect_chain(m)[0] for m in ALLE_SUPERMAERKTE}
@@ -132,7 +119,7 @@ def get_lokale_angebote(plz: str, gewaehlte_maerkte: tuple = None):
         try:
             r = requests.get(
                 api_url,
-                params={"as": "web", "limit": 8, "offset": 0, "q": q, "zipCode": plz},
+                params={"as": "web", "limit": 8, "offset": 0, "q": q, "zipCode": "10115"},
                 headers=hdrs,
                 timeout=3,
             )
@@ -144,7 +131,7 @@ def get_lokale_angebote(plz: str, gewaehlte_maerkte: tuple = None):
                         continue
                     if it.get("price", 0) > 0:
                         p_str = f"{it['price']:.2f}".replace(".", ",")
-                        items.append(f"{lbl} ({fb}): {it.get('product', {}).get('name', q)} – {p_str} €")
+                        items.append(f"{lbl}: {it.get('product', {}).get('name', q)} – {p_str} €")
         except Exception:
             pass
         return items
@@ -159,13 +146,11 @@ def get_lokale_angebote(plz: str, gewaehlte_maerkte: tuple = None):
 
     for m in (gewaehlte_maerkte or ALLE_SUPERMAERKTE):
         bk, lbl = detect_chain(m)
-        if bk in allowed and not any(detect_chain(x.split("(")[0])[0] == bk for x in out):
-            out.append(f"{lbl} ({fb}): Aktuelle Wochenangebote vor Ort")
+        if bk in allowed and not any(detect_chain(x.split(":")[0])[0] == bk for x in out):
+            out.append(f"{lbl}: Aktuelle Wochenangebote")
 
     return out[:35]
 
-def get_filial_adressen(plz: str, radius_km: int = 5):
-    city = get_plz_city_v36(plz)
-    fb = f"{plz} {city}".strip()
-    return {detect_chain(m)[0]: fb for m in ALLE_SUPERMAERKTE}, city
+def get_filial_adressen(plz: str = "", radius_km: int = 5):
+    return {detect_chain(m)[0]: m for m in ALLE_SUPERMAERKTE}, ""
 
