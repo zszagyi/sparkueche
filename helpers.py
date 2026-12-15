@@ -101,13 +101,13 @@ def render_einkaufsliste_mit_logos(liste_text: str):
             )
     st.html(html_out + "</div>")
 @st.cache_data(ttl=86400, show_spinner=False)
-def resolve_coord_v21(elat: float, elon: float, fallback_city: str) -> str:
+def resolve_coord_v22(elat: float, elon: float, fallback_city: str) -> str:
     d = chr(46)
     try:
         r = requests.get(
             f"https://photon{d}komoot{d}io/reverse",
             params={"lat": elat, "lon": elon, "lang": "de"},
-            headers={"User-Agent": "SparKuechePRO/21.0"},
+            headers={"User-Agent": "SparKuechePRO/22.0"},
             timeout=3,
         )
         if r.status_code == 200 and r.json().get("features"):
@@ -117,20 +117,17 @@ def resolve_coord_v21(elat: float, elon: float, fallback_city: str) -> str:
             pc_n = str(p.get("postcode") or "").strip()
             ct_n = (p.get("city") or p.get("town") or p.get("village") or fallback_city).strip()
             if len(pc_n) == 5 and pc_n.isdigit():
-                if st_n:
-                    return f"{st_n} {hn_n}".strip() + f", {pc_n} {ct_n}".strip()
-                return f"{pc_n} {ct_n}".strip()
+                return f"{st_n} {hn_n}, {pc_n} {ct_n}".strip(", ") if st_n else f"{pc_n} {ct_n}".strip()
     except Exception:
         pass
     return ""
 
 @st.cache_data(ttl=86400, show_spinner=False)
-def get_stores_hybrid_v21(plz: str):
+def get_stores_hybrid_v22(plz: str):
     d = chr(46)
     stores, best_d, city, lat, lon = {}, {}, "", None, None
-    hdrs = {"User-Agent": "SparKuechePRO/21.0 (zszagyi@gmail.com)"}
+    hdrs = {"User-Agent": "SparKuechePRO/22.0 (zszagyi@gmail.com)"}
 
-    # 1. A keresett PLZ középpontja
     try:
         rp = requests.get(
             f"https://photon{d}komoot{d}io/api",
@@ -150,20 +147,19 @@ def get_stores_hybrid_v21(plz: str):
     if lat is None:
         return stores, city
 
-    # 2. Overpass: az ÖSSZES nyitva tartó üzlet 5 km-es körzetben
     q = (
         f'[out:json][timeout:12];'
         f'nw["shop"~"supermarket|discount|department_store|hypermarket"]'
         f'(around:5000,{lat},{lon});out center tags;'
     )
-    closed_keys = ("disused:shop", "abandoned:shop", "was:shop", "demolished:shop", "end_date")
+    closed = ("disused:shop", "abandoned:shop", "was:shop", "demolished:shop", "end_date")
     for op_url in [f"https://overpass-api{d}de/api/interpreter", f"https://overpass{d}kumi{d}systems/api/interpreter"]:
         try:
             resp = requests.post(op_url, data={"data": q}, headers=hdrs, timeout=10)
             if resp.status_code == 200:
                 for el in resp.json().get("elements", []):
                     t = el.get("tags", {})
-                    if any(t.get(k) for k in closed_keys) or t.get("opening_hours") == "off":
+                    if any(t.get(k) for k in closed) or t.get("opening_hours") == "off":
                         continue
                     rn = (t.get("brand") or t.get("operator") or t.get("name") or "").strip()
                     bk = normalize_brand(rn)
@@ -176,11 +172,7 @@ def get_stores_hybrid_v21(plz: str):
                             hn_s = t.get("addr:housenumber", "").strip()
                             pc_s = t.get("addr:postcode", "").strip()
                             ct_s = t.get("addr:city", city).strip()
-                            adr = ""
-                            if st_s and len(pc_s) == 5 and pc_s.isdigit():
-                                adr = f"{st_s} {hn_s}".strip() + f", {pc_s} {ct_s}".strip()
-                            else:
-                                adr = resolve_coord_v21(float(elat), float(elon), ct_s)
+                            adr = f"{st_s} {hn_s}, {pc_s} {ct_s}".strip(", ") if (st_s and len(pc_s) == 5 and pc_s.isdigit()) else resolve_coord_v22(float(elat), float(elon), ct_s)
                             if adr:
                                 best_d[bk] = km
                                 stores[bk] = adr
@@ -189,7 +181,6 @@ def get_stores_hybrid_v21(plz: str):
         except Exception:
             continue
 
-    # 3. Photon kiegészítés: ha egy lánc még hiányzik az 5 km-es körből
     for bk, label in [
         ("rewe", "REWE"), ("lidl", "Lidl"), ("aldi", "ALDI"), ("edeka", "EDEKA"),
         ("kaufland", "Kaufland"), ("penny", "PENNY"), ("netto", "Netto"),
@@ -222,31 +213,27 @@ def get_stores_hybrid_v21(plz: str):
                     ct_n = (p.get("city") or p.get("town") or p.get("village") or city).strip()
                     if km <= 5.0 and km < best_km and len(pc_n) == 5 and pc_n.isdigit():
                         best_km = km
-                        stores[bk] = (f"{st_n} {hn_n}".strip() + f", {pc_n} {ct_n}".strip()) if st_n else f"{pc_n} {ct_n}".strip()
+                        stores[bk] = f"{st_n} {hn_n}, {pc_n} {ct_n}".strip(", ") if st_n else f"{pc_n} {ct_n}".strip()
         except Exception:
             continue
 
     return stores, city
 
 def get_filial_adressen(plz: str, radius_km: int = 5):
-    return get_stores_hybrid_v21(plz)
+    return get_stores_hybrid_v22(plz)
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def get_lokale_angebote(plz: str, radius_km: int = 5):
     d = chr(46)
     out = []
-    stores, city = get_stores_hybrid_v21(plz)
+    stores, city = get_stores_hybrid_v22(plz)
     fb = f"{plz} {city}".strip()
     hdrs = {
         "User-Agent": "Mozilla/5.0",
         "x-clientkey": "WU/RH+PMG2xDYzrNJghhzw==",
         "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2=",
     }
-    queries = [
-        "REWE", "Lidl", "ALDI", "EDEKA", "Kaufland",
-        "PENNY", "Netto", "NORMA", "Globus", "Hähnchen", "Hackfleisch",
-    ]
-    for q in queries:
+    for q in ["REWE", "Lidl", "ALDI", "EDEKA", "Kaufland", "PENNY", "Netto", "NORMA", "Globus", "Hähnchen", "Hackfleisch"]:
         try:
             r = requests.get(
                 f"https://api{d}marktguru{d}de/api/v1/offers/search",
@@ -258,9 +245,9 @@ def get_lokale_angebote(plz: str, radius_km: int = 5):
                 for it in r.json().get("results", []):
                     laden = it.get("advertisers", [{}])[0].get("name", "").strip()
                     bk = normalize_brand(laden)
-                    if bk not in SUPERMARKET_KEYS or bk not in stores:
+                    if bk not in SUPERMARKET_KEYS or (stores and bk not in stores):
                         continue
-                    adr = stores[bk]
+                    adr = stores.get(bk) or fb
                     if it.get("price", 0) > 0:
                         p_str = f"{it['price']:.2f}".replace(".", ",")
                         z = f"{laden} ({adr}): {it.get('product', {}).get('name', q)} – {p_str} €"
