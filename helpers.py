@@ -1,4 +1,3 @@
-import math
 import re
 from helpers_extra import (
     erstelle_pdf,
@@ -8,6 +7,20 @@ from helpers_extra import (
 )
 import requests
 import streamlit as st
+
+ALLE_SUPERMAERKTE = [
+    "REWE",
+    "Lidl",
+    "ALDI",
+    "Kaufland",
+    "EDEKA",
+    "Marktkauf",
+    "PENNY",
+    "Netto",
+    "NORMA",
+    "Globus",
+    "HIT",
+]
 
 CHAIN_RULES = [
     ("rewe", "REWE", ["rewe"]),
@@ -35,14 +48,6 @@ def detect_chain(raw_name: str):
             elif tok in low:
                 return key, label
     return "", ""
-
-def calc_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    a = (
-        math.sin(math.radians(lat2 - lat1) / 2) ** 2
-        + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
-    )
-    return 6371.0 * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 def format_day_card(txt: str) -> str:
     txt = re.sub(r"\s*(\**(?:👨‍🍳\s*)?Zubereitung\s*:?\**)", r"\n\n\1", txt, flags=re.IGNORECASE)
@@ -94,62 +99,27 @@ def render_einkaufsliste_mit_logos(liste_text: str):
             )
     st.html(html_out + "</div>")
 @st.cache_data(ttl=86400, show_spinner=False)
-def get_stores_clean_v35(plz: str):
-    import json
-    from google import genai
-
+def get_plz_city_v36(plz: str) -> str:
     d = chr(46)
-    stores, city = {}, ""
     try:
         rz = requests.get(f"https://api{d}zippopotam{d}us/de/{plz}", timeout=3)
         if rz.status_code == 200 and rz.json().get("places"):
-            city = rz.json()["places"][0].get("place name", "").strip()
+            return rz.json()["places"][0].get("place name", "").strip()
     except Exception:
         pass
-
-    api_key = st.secrets.get("GEMINI_API_KEY", "")
-    if not api_key:
-        return stores, city
-
-    try:
-        client = genai.Client(api_key=api_key)
-        prompt = (
-            f"Nenne alle real existierenden Supermärkte und Discounter "
-            f"(REWE, Lidl, ALDI, Kaufland, EDEKA, Marktkauf, PENNY, Netto, NORMA, Globus, HIT) "
-            f"im Umkreis von 5 km um die deutsche Postleitzahl {plz} ({city}). "
-            f"Gib für jede Filiale Straße, Hausnummer, die EIGENE Postleitzahl der Filiale "
-            f"(nicht {plz}, falls die Filiale in einem Nachbarbezirk liegt!) und den Ort an. "
-            f'Antworte ausschließlich als JSON: {{"Markenname": "Straße Hausnummer, PLZ Ort"}}'
-        )
-        for mn in ["gemini-3.1-flash-lite-preview", "gemini-3-flash-preview", "gemini-flash-latest"]:
-            try:
-                resp = client.models.generate_content(model=mn, contents=prompt)
-                m = re.search(r"\{.*\}", (resp.text or ""), re.DOTALL)
-                if m:
-                    for k, v in json.loads(m.group(0)).items():
-                        bk, _ = detect_chain(k)
-                        if bk and isinstance(v, str) and len(v.strip()) > 8:
-                            stores[bk] = v.strip()
-                if stores:
-                    break
-            except Exception:
-                continue
-    except Exception:
-        pass
-
-    return stores, city
-
-def get_filial_adressen(plz: str, radius_km: int = 5):
-    return get_stores_clean_v35(plz)
+    return ""
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def get_lokale_angebote(plz: str, radius_km: int = 5):
+def get_lokale_angebote(plz: str, gewaehlte_maerkte: tuple = None):
     from concurrent.futures import ThreadPoolExecutor
 
     d = chr(46)
-    out = []
-    stores, city = get_stores_clean_v35(plz)
+    city = get_plz_city_v36(plz)
     fb = f"{plz} {city}".strip()
+    allowed = {detect_chain(m)[0] for m in (gewaehlte_maerkte or ALLE_SUPERMAERKTE) if detect_chain(m)[0]}
+    if not allowed:
+        allowed = {detect_chain(m)[0] for m in ALLE_SUPERMAERKTE}
+
     hdrs = {
         "User-Agent": "Mozilla/5.0",
         "x-clientkey": "WU/RH+PMG2xDYzrNJghhzw==",
@@ -170,16 +140,16 @@ def get_lokale_angebote(plz: str, radius_km: int = 5):
                 for it in r.json().get("results", []):
                     laden = it.get("advertisers", [{}])[0].get("name", "").strip()
                     bk, lbl = detect_chain(laden)
-                    if not bk or (stores and bk not in stores):
+                    if not bk or bk not in allowed:
                         continue
-                    adr = stores.get(bk) or fb
                     if it.get("price", 0) > 0:
                         p_str = f"{it['price']:.2f}".replace(".", ",")
-                        items.append(f"{lbl} ({adr}): {it.get('product', {}).get('name', q)} – {p_str} €")
+                        items.append(f"{lbl} ({fb}): {it.get('product', {}).get('name', q)} – {p_str} €")
         except Exception:
             pass
         return items
 
+    out = []
     queries = ["Hähnchen", "Hackfleisch", "Kartoffeln", "Pasta", "Käse", "Gemüse"]
     with ThreadPoolExecutor(max_workers=6) as ex:
         for res in ex.map(fetch_q, queries):
@@ -187,9 +157,15 @@ def get_lokale_angebote(plz: str, radius_km: int = 5):
                 if z not in out:
                     out.append(z)
 
-    for bk, adr in stores.items():
-        if not any(detect_chain(x.split("(")[0])[0] == bk for x in out):
-            out.append(f"{bk.upper()} ({adr}): Aktuelle Wochenangebote vor Ort")
+    for m in (gewaehlte_maerkte or ALLE_SUPERMAERKTE):
+        bk, lbl = detect_chain(m)
+        if bk in allowed and not any(detect_chain(x.split("(")[0])[0] == bk for x in out):
+            out.append(f"{lbl} ({fb}): Aktuelle Wochenangebote vor Ort")
 
-    return out[:35] or [f"Supermärkte in {fb} (Umkreis 5 km)"]
+    return out[:35]
+
+def get_filial_adressen(plz: str, radius_km: int = 5):
+    city = get_plz_city_v36(plz)
+    fb = f"{plz} {city}".strip()
+    return {detect_chain(m)[0]: fb for m in ALLE_SUPERMAERKTE}, city
 
