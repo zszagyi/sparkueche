@@ -94,7 +94,7 @@ def render_einkaufsliste_mit_logos(liste_text: str):
             )
     st.html(html_out + "</div>")
 @st.cache_data(ttl=86400, show_spinner=False)
-def get_stores_clean_v32(plz: str):
+def get_stores_clean_v33(plz: str):
     import json
     from google import genai
 
@@ -113,6 +113,14 @@ def get_stores_clean_v32(plz: str):
 
     try:
         client = genai.Client(api_key=api_key)
+        live_models = [
+            m.name.replace("models/", "")
+            for m in client.models.list()
+            if "flash" in m.name
+            and not any(x in m.name for x in ["image", "audio", "tts", "embedding", "aqa", "2.0", "1.5"])
+        ]
+        models = sorted(live_models, reverse=True)[:4] + ["gemini-3-flash-preview", "gemini-3.1-flash-lite-preview"]
+
         prompt = (
             f"Nenne alle real existierenden Supermärkte und Discounter "
             f"(REWE, Lidl, ALDI, Kaufland, EDEKA, Marktkauf, PENNY, Netto, NORMA, Globus, HIT) "
@@ -121,7 +129,7 @@ def get_stores_clean_v32(plz: str):
             f"(nicht {plz}, falls die Filiale in einem Nachbarbezirk liegt!) und den Ort an. "
             f'Antworte ausschließlich als JSON: {{"Markenname": "Straße Hausnummer, PLZ Ort"}}'
         )
-        for mn in ["gemini-flash-latest", "gemini-2.5-flash"]:
+        for mn in dict.fromkeys(models):
             try:
                 resp = client.models.generate_content(model=mn, contents=prompt)
                 m = re.search(r"\{.*\}", (resp.text or ""), re.DOTALL)
@@ -140,13 +148,12 @@ def get_stores_clean_v32(plz: str):
     return stores, city
 
 def get_filial_adressen(plz: str, radius_km: int = 5):
-    return get_stores_clean_v32(plz)
+    return get_stores_clean_v33(plz)
 
-@st.cache_data(ttl=1800, show_spinner=False)
 def get_lokale_angebote(plz: str, radius_km: int = 5):
     d = chr(46)
     out = []
-    stores, city = get_stores_clean_v32(plz)
+    stores, city = get_stores_clean_v33(plz)
     fb = f"{plz} {city}".strip()
     hdrs = {
         "User-Agent": "Mozilla/5.0",
