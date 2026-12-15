@@ -65,9 +65,9 @@ st.markdown("""
 def show_welcome_dialog():
   st.markdown("""
 ### So sparst du jede Woche bares Geld & vermeidest Lebensmittelverschwendung:
-1. **📍 Postleitzahl & Supermärkte wählen (links):** Gib deine PLZ ein, wähle Personenzahl, Tage (1–7), dein **Wochenbudget**, deine Lieblingsküche sowie **1 oder mehrere Supermärkte**, in denen du einkaufen möchtest.
+1. **🛒 Supermärkte & Einstellungen wählen (links):** Wähle **1 oder mehrere Supermärkte** aus, in denen du einkaufen möchtest, sowie Personenzahl, Tage (1–7), dein **Wochenbudget** und deine Lieblingsküche.
 2. **📸 Vorräte & Kühlschrank-Fotos angeben:** Lade ein Foto deines offenen Kühlschranks hoch oder schreibe auf, was dringend verbraucht werden muss.
-3. **🏷️ Echte Supermarkt-Angebote kombinieren:** Unsere KI kombiniert deine Vorräte mit den **aktuellen Angeboten deiner gewählten Märkte** – auf Wunsch sogar **nur aus einem einzigen Supermarkt**!
+3. **🏷️ Echte Supermarkt-Angebote kombinieren:** Unsere KI kombiniert deine Vorräte mit den **aktuellen Wochenangeboten deiner gewählten Märkte** – auf Wunsch sogar **nur aus einem einzigen Supermarkt**!
 4. **📲 Einkaufsliste & PDF-Export:** Du erhältst einen Wochenplan mit exakten Gramm-Angaben, Preisen pro Portion, **WhatsApp-Einkaufsliste** und **PDF zum Ausdrucken**.
 """)
   st.info("🎁 **1x kostenlos testen!** Danach einmalig nur **5,00 €** für unbegrenzten Zugriff (kein Abo!).")
@@ -82,7 +82,7 @@ if "welcome_shown" not in st.session_state:
 st.markdown("""
 <div class="hero-banner">
   <h1>🛒 SparKüche PRO – Dein smarter Wochenplaner & Reste-Retter</h1>
-  <p>Plane deine Woche mit deinen Vorräten & <strong>echten Supermarkt-Angeboten in deiner Nähe</strong> – für die <strong>deutsche, ungarische, polnische, türkische, griechische, italienische, chinesische, bosnische & rumänische Küche</strong>!</p>
+  <p>Plane deine Woche mit deinen Vorräten & <strong>echten Supermarkt-Angeboten</strong> – für die <strong>deutsche, ungarische, polnische, türkische, griechische, italienische, chinesische, bosnische & rumänische Küche</strong>!</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -100,10 +100,6 @@ with st.sidebar.expander("🤝 App weiterempfehlen", expanded=False):
 
 render_pro_sidebar_status()
 st.sidebar.header("⚙️ Einstellungen")
-plz = st.sidebar.text_input("Deine Postleitzahl (PLZ):", value="44359", max_chars=5)
-radius = 5
-
-st.sidebar.divider()
 personen = st.sidebar.number_input("Für wie viele Personen?", min_value=1, max_value=10, value=2)
 tage = st.sidebar.slider("Für wie viele Tage planen?", 1, 7, 5)
 ernaehrung = st.sidebar.selectbox("Küche / Ernährungsweise:", [
@@ -129,10 +125,10 @@ einkaufs_modus = (
     else f"Nur folgende Märkte kombinieren: {', '.join(gewaehlte_maerkte)}"
 )
 
-with st.spinner(f"Lade Angebote für PLZ {plz}..."):
-  aktuelle_angebote = get_lokale_angebote(plz, tuple(gewaehlte_maerkte))
+with st.spinner("Lade aktuelle Angebote..."):
+  aktuelle_angebote = get_lokale_angebote(tuple(gewaehlte_maerkte))
 
-with st.sidebar.expander(f"🏷️ Aktuelle Angebote in {plz} ({len(aktuelle_angebote)} Treffer)", expanded=True):
+with st.sidebar.expander(f"🏷️ Aktuelle Angebote ({len(aktuelle_angebote)} Treffer)", expanded=True):
   for angebot in aktuelle_angebote:
     st.write(f"• {angebot}")
 
@@ -197,7 +193,7 @@ else:
   if st.button(btn_label, key="btn_run_plan", type="primary", use_container_width=True):
     try:
       client = genai.Client(api_key=api_key)
-      prompt = baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_modus, vorrat_text, aktuelle_angebote, zero_waste_aktiv, ablaufende_zutaten)
+      prompt = baue_prompt("Deutschland", 5, tage, personen, ernaehrung, budget_limit, einkaufs_modus, vorrat_text, aktuelle_angebote, zero_waste_aktiv, ablaufende_zutaten)
       contents = [prompt]
       if uploaded_files:
         for f in uploaded_files:
@@ -254,11 +250,11 @@ if st.session_state.ergebnis:
     st.info("Schicke dir die Liste per WhatsApp oder drucke den gesamten Wochenplan für den Kühlschrank aus!")
     render_einkaufsliste_mit_logos(st.session_state.einkaufsliste)
     st.write("")
-    whatsapp_text = urllib.parse.quote(f"🛒 Wochen-Einkaufsliste (PLZ {plz}):\n\n{st.session_state.einkaufsliste}")
+    whatsapp_text = urllib.parse.quote(f"🛒 Wochen-Einkaufsliste:\n\n{st.session_state.einkaufsliste}")
     domain = "api." + "whatsapp.com"
     st.link_button("📲 Jetzt per WhatsApp senden", f"https://{domain}/send?text={whatsapp_text}", use_container_width=True)
-    pdf_daten = erstelle_pdf(st.session_state.ergebnis, st.session_state.einkaufsliste, plz)
-    st.download_button(label="📥 Wochenplan & Liste als PDF herunterladen", data=pdf_daten, file_name=f"SparKueche_Wochenplan_{plz}.pdf", mime="application/pdf", use_container_width=True)
+    pdf_daten = erstelle_pdf(st.session_state.ergebnis, st.session_state.einkaufsliste, "Deutschland")
+    st.download_button(label="📥 Wochenplan & Liste als PDF herunterladen", data=pdf_daten, file_name="SparKueche_Wochenplan.pdf", mime="application/pdf", use_container_width=True)
     st.divider()
     st.markdown("**🤝 Hat dir der Plan gefallen? Empfiehl uns weiter:**")
     render_share_box("bottom", app_url=APP_URL)
