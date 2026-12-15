@@ -305,8 +305,7 @@ st.caption("© 2026 SparKüche PRO – Alle Rechte vorbehalten.")
 col_imp, col_dsgvo = st.columns(2)
 with col_imp:
   with st.expander("⚖️ Impressum (Angaben gemäß § 5 DDG)"):
-st.markdown(IMPRESSUM_TEXT)
+    st.markdown(IMPRESSUM_TEXT)
 with col_dsgvo:
-with st.expander("🔒 Datenschutzerklärung (DSGVO)"):
-st.markdown(DSGVO_TEXT)
-
+  with st.expander("🔒 Datenschutzerklärung (DSGVO)"):
+    st.markdown(DSGVO_TEXT)
