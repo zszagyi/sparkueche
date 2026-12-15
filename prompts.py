@@ -102,7 +102,7 @@ def baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_
     hat_foto_vorrat = "Auf Foto erkannt:" in vorrat_info
     foto_pflicht = (
         "\n- ZWINGENDE FOTO-VORRATS-REGEL: Alle unter 'Auf Foto erkannt:' genannten Lebensmittel SIND BEREITS ZU HAUSE VORHANDEN! "
-        "Baue möglichst ALLE dieser erkannten Lebensmittel aktiv in die Rezepte der Woche ein, kennzeichne sie im Rezept mit [📸 Foto-Vorrat] und setze sie NICHT auf die Einkaufsliste!"
+        "Baue möglichst ALLE dieser erkannten Lebensmittel aktiv in die Rezepte der Woche ein, kennzeichne sie im Rezept exakt mit [Vorrat 📸 – 0,00 €] und setze sie NICHT auf die Einkaufsliste!"
         if hat_foto_vorrat
         else ""
     )
@@ -140,7 +140,7 @@ def baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_
         f"AKTUELLE SUPERMARKT-ANGEBOTE (nur diese gewählten Märkte für Zukäufe nutzen):\n{angebote_text}\n\n{zw}\n\n"
         f"WICHTIGE FORMAT- & ADRESS-REGELN:\n"
         f"- Schreibe VOR JEDEM EINZELNEN TAG exakt das Trennzeichen ---TAG_START---!\n"
-        f"- Direkt unter jedem Tag MÜSSEN sofort die dazugehörigen Zutaten (mit exakten Gramm/ml/Stück für {personen} Personen, Kennzeichnung ob [Vorrat] / [📸 Foto-Vorrat] oder [Einkauf: Supermarkt – ca. X,XX €]) UND danach nach einer Leerzeile die Zubereitung stehen!\n"
+        f"- Direkt unter jedem Tag MÜSSEN sofort die dazugehörigen Zutaten (mit exakten Gramm/ml/Stück für {personen} Personen, Kennzeichnung ob [Vorrat – 0,00 €] / [Vorrat 📸 – 0,00 €] oder [Einkauf: Supermarkt – ca. X,XX €]) UND danach nach einer Leerzeile die Zubereitung stehen!\n"
         f"- Schreibe nach dem letzten Tag exakt das Trennzeichen ---BILANZ_START--- für die Gesamtkosten.\n"
         f"- ABSOLUTES VERBOT VON ERFUNDENEN ADRESSEN: Übernimm nur den Supermarkt-Namen aus der Liste oben! Schreibe NIEMALS Straßennamen, Hausnummern oder Postleitzahlen dazu!\n\n"
         f"STRUKTUR TEIL 1:\n"
