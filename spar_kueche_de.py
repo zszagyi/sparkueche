@@ -159,32 +159,15 @@ st.sidebar.divider()
 st.sidebar.caption(f"👁️ Seitenaufrufe gesamt: **{gesamt_besucher}**")
 st.sidebar.caption(f"⭐ PRO-Nutzer gesamt: **{gesamt_abonnenten}**")
 
-col1, col2 = st.columns(2)
-with col1:
-  with st.container(border=True):
-    st.subheader("📸 1. Was ist noch zu Hause?")
-    uploaded_files = st.file_uploader("Fotos vom Kühlschrank, Vorratsschrank oder Kassenbon hochladen:", type=["jpg", "jpeg", "png"], accept_multiple_files=True)
-    if uploaded_files:
-      st.caption(f"✅ {len(uploaded_files)} Foto(s) ausgewählt")
-      img_cols = st.columns(min(len(uploaded_files), 3))
-      for idx, file in enumerate(uploaded_files):
-        with img_cols[idx % 3]:
-          st.image(file, use_container_width=True)
-    vorrat_text = st.text_area("Zusätzlich aufschreiben, was noch da ist (optional):", value="", placeholder="z. B. 3 Eier, ein halber Becher Schmand, 1 Zwiebel, Knoblauch, Reis", height=100)
-
-with col2:
-  with st.container(border=True):
-    st.subheader("♻️ 2. Zero-Waste (Reste-Retter) Modus")
-    zero_waste_aktiv = st.checkbox("Strikten Reste-Retter-Modus aktivieren", value=True, help="Plant automatisch ein zweites Gericht für angebrochene Packungen ein!")
-    ablaufende_zutaten = st.text_input("Zutaten, die dringend weg müssen (optional):", value="", placeholder="z. B. halber Becher Schmand, 2 Tomaten")
-    st.info(f"💰 **Budget-Limit:** max. {budget_limit} € • **Märkte:** {', '.join(gewaehlte_maerkte)}")
-
 if "ergebnis" not in st.session_state:
   st.session_state.ergebnis = None
 if "einkaufsliste" not in st.session_state:
   st.session_state.einkaufsliste = ""
-if "foto_status" not in st.session_state:
-  st.session_state.foto_status = None
+if "foto_cache_key" not in st.session_state:
+  st.session_state.foto_cache_key = ""
+if "foto_erkannt_text" not in st.session_state:
+  st.session_state.foto_erkannt_text = ""
+
 @st.cache_data(ttl=3600)
 def get_fast_gemini_models(key: str):
   c = genai.Client(api_key=key)
@@ -202,6 +185,77 @@ def get_fast_gemini_models(key: str):
       flash_list.append(name)
   return sorted(lite_list, reverse=True) + sorted(flash_list, reverse=True)
 
+col1, col2 = st.columns(2)
+with col1:
+  with st.container(border=True):
+    st.subheader("📸 1. Was ist noch zu Hause?")
+    uploaded_files = st.file_uploader("Fotos vom Kühlschrank, Vorratsschrank oder Kassenbon hochladen:", type=["jpg", "jpeg", "png"], accept_multiple_files=True)
+    if uploaded_files:
+      st.caption(f"✅ {len(uploaded_files)} Foto(s) ausgewählt")
+      img_cols = st.columns(min(len(uploaded_files), 3))
+      for idx, file in enumerate(uploaded_files):
+        with img_cols[idx % 3]:
+          st.image(file, use_container_width=True)
+
+      cur_key = "_".join(f"{f.name}_{f.size}" for f in uploaded_files)
+      if st.session_state.foto_cache_key != cur_key:
+        with st.spinner("🔍 Erkenne Lebensmittel auf dem Foto..."):
+          try:
+            v_client = genai.Client(api_key=api_key)
+            img_parts = []
+            for f in uploaded_files:
+              f.seek(0)
+              img = Image.open(f)
+              if img.mode != "RGB":
+                img = img.convert("RGB")
+              img.thumbnail((1280, 1280))
+              buf = io.BytesIO()
+              img.save(buf, format="JPEG", quality=85)
+              img_parts.append(types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg"))
+
+            vision_prompt = (
+                "Analysiere diese Fotos ganz genau. Welche essbaren Lebensmittel, Zutaten, Getränke oder Verpackungen sind darauf zu sehen? "
+                "Antworte auf Deutsch:\n"
+                "- Wenn KEINE Lebensmittel auf dem Foto zu sehen sind (z.B. Personen, Tiere, Landschaft, leerer Kühlschrank, Gegenstände), "
+                "antworte NUR mit dem exakten Wort: KEINE_LEBENSMITTEL\n"
+                "- Wenn Lebensmittel zu sehen sind, liste sie kurz und präzise mit Komma getrennt auf (z.B. 4 Eier, Milch, Gouda-Käse, 3 Tomaten, Schmand)."
+            )
+            vision_models = [m for m in (get_fast_gemini_models(api_key) or []) if "lite" not in m] + ["gemini-2.5-flash", "gemini-flash-latest"]
+            res_txt = ""
+            for v_model in dict.fromkeys(vision_models):
+              try:
+                v_resp = v_client.models.generate_content(
+                    model=v_model,
+                    contents=img_parts + [vision_prompt],
+                    config=types.GenerateContentConfig(temperature=0.1),
+                )
+                if v_resp.text and v_resp.text.strip():
+                  res_txt = v_resp.text.strip()
+                  break
+              except Exception:
+                continue
+            st.session_state.foto_cache_key = cur_key
+            st.session_state.foto_erkannt_text = res_txt
+          except Exception:
+            st.session_state.foto_cache_key = cur_key
+            st.session_state.foto_erkannt_text = ""
+
+      if not st.session_state.foto_erkannt_text or "KEINE_LEBENSMITTEL" in st.session_state.foto_erkannt_text.upper():
+        st.warning("⚠️ **Foto-Check:** Auf dem hochgeladenen Foto konnten keine Lebensmittel erkannt werden.")
+      else:
+        st.success(f"📸 **Auf dem Foto erkannt:** {st.session_state.foto_erkannt_text}")
+    else:
+      st.session_state.foto_cache_key = ""
+      st.session_state.foto_erkannt_text = ""
+
+    vorrat_text = st.text_area("Zusätzlich aufschreiben, was noch da ist (optional):", value="", placeholder="z. B. 3 Eier, ein halber Becher Schmand, 1 Zwiebel, Knoblauch, Reis", height=100)
+
+with col2:
+  with st.container(border=True):
+    st.subheader("♻️ 2. Zero-Waste (Reste-Retter) Modus")
+    zero_waste_aktiv = st.checkbox("Strikten Reste-Retter-Modus aktivieren", value=True, help="Plant automatisch ein zweites Gericht für angebrochene Packungen ein!")
+    ablaufende_zutaten = st.text_input("Zutaten, die dringend weg müssen (optional):", value="", placeholder="z. B. halber Becher Schmand, 2 Tomaten")
+    st.info(f"💰 **Budget-Limit:** max. {budget_limit} € • **Märkte:** {', '.join(gewaehlte_maerkte)}")
 can_generate = st.session_state.is_pro or (st.session_state.free_uses < 1)
 
 if not can_generate:
@@ -211,49 +265,9 @@ else:
   if st.button(btn_label, key="btn_run_plan", type="primary", use_container_width=True):
     try:
       client = genai.Client(api_key=api_key)
-      felismert_fotok_szoveg = ""
-      st.session_state.foto_status = None
-
-      if uploaded_files:
-        with st.spinner("🔍 Analysiere Kühlschrank-Foto(s)..."):
-          img_parts = []
-          for f in uploaded_files:
-            f.seek(0)
-            img = Image.open(f)
-            if img.mode != "RGB":
-              img = img.convert("RGB")
-            img.thumbnail((1280, 1280))
-            buf = io.BytesIO()
-            img.save(buf, format="JPEG", quality=85)
-            img_parts.append(types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg"))
-
-          vision_prompt = (
-              "Analysiere diese Fotos ganz genau. Welche essbaren Lebensmittel, Zutaten, Getränke oder Verpackungen sind darauf zu sehen? "
-              "Antworte auf Deutsch:\n"
-              "- Wenn KEINE Lebensmittel auf dem Foto zu sehen sind (z.B. Personen, Tiere, Landschaft, leerer Kühlschrank, Gegenstände), "
-              "antworte NUR mit dem exakten Wort: KEINE_LEBENSMITTEL\n"
-              "- Wenn Lebensmittel zu sehen sind, liste sie kurz und präzise mit Komma getrennt auf (z.B. 4 Eier, Milch, Gouda-Käse, 3 Tomaten, Schmand)."
-          )
-          vision_models = [m for m in (get_fast_gemini_models(api_key) or []) if "lite" not in m] + ["gemini-2.5-flash", "gemini-flash-latest"]
-          for v_model in dict.fromkeys(vision_models):
-            try:
-              v_resp = client.models.generate_content(
-                  model=v_model,
-                  contents=img_parts + [vision_prompt],
-                  config=types.GenerateContentConfig(temperature=0.1),
-              )
-              if v_resp.text and v_resp.text.strip():
-                felismert_fotok_szoveg = v_resp.text.strip()
-                break
-            except Exception:
-              continue
-
-        if not felismert_fotok_szoveg or "KEINE_LEBENSMITTEL" in felismert_fotok_szoveg.upper():
-          st.session_state.foto_status = ("warn", "⚠️ **Foto-Check:** Auf dem hochgeladenen Foto konnten keine Lebensmittel erkannt werden.")
-          kombinált_vorrat = vorrat_text
-        else:
-          st.session_state.foto_status = ("ok", f"📸 **Auf dem Foto erkannte Lebensmittel:** {felismert_fotok_szoveg}")
-          kombinált_vorrat = f"Auf Foto erkannt: {felismert_fotok_szoveg}. {vorrat_text}".strip()
+      erkannt = st.session_state.get("foto_erkannt_text", "")
+      if erkannt and "KEINE_LEBENSMITTEL" not in erkannt.upper():
+        kombinált_vorrat = f"Auf Foto erkannt: {erkannt}. {vorrat_text}".strip()
       else:
         kombinált_vorrat = vorrat_text
 
@@ -295,13 +309,6 @@ else:
         st.session_state.ergebnis = st.session_state.einkaufsliste = volle_antwort
     except Exception as e:
       st.error(f"Es ist ein Fehler aufgetreten: {e}")
-
-if st.session_state.get("foto_status"):
-  ftype, fmsg = st.session_state.foto_status
-  if ftype == "warn":
-    st.warning(fmsg)
-  else:
-    st.success(fmsg)
 
 if st.session_state.ergebnis:
   st.divider()
