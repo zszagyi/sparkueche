@@ -1,5 +1,8 @@
+import json
 import math
 import re
+from google import genai
+from google.genai import types
 from helpers_extra import (
     erstelle_pdf,
     get_store_badge_html,
@@ -97,76 +100,60 @@ def render_einkaufsliste_mit_logos(liste_text: str):
                 f' margin-bottom:3px;">{line.replace("**", "")}</div>'
             )
     st.html(html_out + "</div>")
-def get_plz_city_v17(plz: str) -> str:
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_stores_google_places(plz: str):
     d = chr(46)
+    stores, city = {}, ""
     try:
-        r = requests.get(f"https://api{d}zippopotam{d}us/de/{plz}", timeout=4)
-        if r.status_code == 200 and r.json().get("places"):
-            return r.json()["places"][0].get("place name", "").strip()
+        rz = requests.get(f"https://api{d}zippopotam{d}us/de/{plz}", timeout=4)
+        if rz.status_code == 200 and rz.json().get("places"):
+            city = rz.json()["places"][0].get("place name", "").strip()
     except Exception:
         pass
-    return ""
 
-def get_stores_gemini_v17(plz: str):
-    import json
-    from google import genai
-
-    stores = {}
-    city = get_plz_city_v17(plz)
     api_key = st.secrets.get("GEMINI_API_KEY", "")
     if not api_key:
-        st.sidebar.warning("⚠️ GEMINI_API_KEY fehlt in Secrets.")
+        st.sidebar.warning("⚠️ GEMINI_API_KEY fehlt in Streamlit Secrets.")
         return stores, city
 
+    url = f"https://places{d}googleapis{d}com/v1/places:searchText"
+    headers = {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": api_key,
+        "X-Goog-FieldMask": "places.displayName,places.formattedAddress,places.businessStatus",
+    }
+    payload = {
+        "textQuery": f"Supermarkt Discounter REWE Lidl ALDI EDEKA Kaufland PENNY Netto NORMA Globus in {plz} {city} Deutschland",
+        "languageCode": "de",
+        "maxResultCount": 20,
+    }
     try:
-        client = genai.Client(api_key=api_key)
-        live_flash = [
-            m.name.replace("models/", "")
-            for m in client.models.list()
-            if "flash" in m.name
-            and not any(x in m.name for x in ["image", "audio", "tts", "embedding", "aqa", "2.5", "2.0", "1.5"])
-        ]
-        models = sorted(live_flash, reverse=True)[:4] + ["gemini-flash-latest"]
-
-        prompt = (
-            f"Liste alle real existierenden, aktuell geöffneten Supermärkte und Discounter "
-            f"(aus: REWE, Lidl, ALDI, Kaufland, EDEKA, Marktkauf, PENNY, Netto, NORMA, Globus, HIT) "
-            f"im Umkreis von 5 km um die deutsche Postleitzahl {plz} ({city}) auf. "
-            f"WICHTIG: Gib für jede Filiale die echte Straße, Hausnummer, die EIGENE Postleitzahl der Filiale "
-            f"(nicht {plz}, falls die Filiale in einem Nachbarbezirk liegt!) und den Ort an. "
-            f"Keine erfundenen oder geschlossenen Märkte! "
-            f'Antworte ausschließlich als JSON-Objekt: {{"Markenname": "Straße Hausnummer, PLZ Ort"}}'
-        )
-        last_err = ""
-        for mn in dict.fromkeys(models):
-            try:
-                resp = client.models.generate_content(model=mn, contents=prompt)
-                m = re.search(r"\{.*\}", (resp.text or ""), re.DOTALL)
-                if m:
-                    for k, v in json.loads(m.group(0)).items():
-                        bk = normalize_brand(k)
-                        if bk in SUPERMARKET_KEYS and isinstance(v, str) and len(v.strip()) > 8:
-                            stores[bk] = v.strip()
-                if stores:
-                    break
-            except Exception as err:
-                last_err = f"{mn}: {err}"
-                continue
-        if not stores and last_err:
-            st.sidebar.warning(f"Gemini-Info: {last_err[:120]}")
+        r = requests.post(url, json=payload, headers=headers, timeout=6)
+        if r.status_code == 200:
+            for p in r.json().get("places", []):
+                if p.get("businessStatus") != "OPERATIONAL":
+                    continue
+                name = p.get("displayName", {}).get("text", "").strip()
+                adr = p.get("formattedAddress", "").replace(", Deutschland", "").strip()
+                bk = normalize_brand(name)
+                if bk in SUPERMARKET_KEYS and bk not in stores and adr:
+                    stores[bk] = adr
+        else:
+            err_msg = r.json().get("error", {}).get("message", str(r.status_code))
+            st.sidebar.warning(f"Places API Hinweis: {err_msg[:120]}")
     except Exception as e:
-        st.sidebar.warning(f"API-Info: {str(e)[:120]}")
+        st.sidebar.warning(f"Verbindungs-Hinweis: {str(e)[:120]}")
 
     return stores, city
 
 def get_filial_adressen(plz: str, radius_km: int = 5):
-    return get_stores_gemini_v17(plz)
+    return get_stores_google_places(plz)
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def get_lokale_angebote(plz: str, radius_km: int = 5):
     d = chr(46)
     out = []
-    stores, city = get_stores_gemini_v17(plz)
+    stores, city = get_stores_google_places(plz)
     fb = f"{plz} {city}".strip()
     hdrs = {
         "User-Agent": "Mozilla/5.0",
