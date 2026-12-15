@@ -2,6 +2,7 @@ import urllib.parse
 from google import genai
 from google.genai import types
 from helpers import (
+    ALLE_SUPERMAERKTE,
     erstelle_pdf,
     get_lokale_angebote,
     get_total_visitors,
@@ -64,9 +65,9 @@ st.markdown("""
 def show_welcome_dialog():
   st.markdown("""
 ### So sparst du jede Woche bares Geld & vermeidest Lebensmittelverschwendung:
-1. **📍 Postleitzahl & Einstellungen wählen (links):** Gib deine PLZ ein, wähle Personenzahl, Tage (1–7), dein **Wochenbudget** sowie deine Lieblingsküche: 🇩🇪 *Deutsch* • 🇭🇺 *Ungarisch* • 🇵🇱 *Polnisch* • 🇹🇷 *Türkisch* • 🇬🇷 *Griechisch* • 🇮🇹 *Italienisch* • 🇨🇳 *Chinesisch* • 🇧🇦 *Bosnisch* • 🇷🇴 *Rumänisch* • 🥗 *Vegetarisch*
+1. **📍 Postleitzahl & Supermärkte wählen (links):** Gib deine PLZ ein, wähle Personenzahl, Tage (1–7), dein **Wochenbudget**, deine Lieblingsküche sowie **1 oder mehrere Supermärkte**, in denen du einkaufen möchtest.
 2. **📸 Vorräte & Kühlschrank-Fotos angeben:** Lade ein Foto deines offenen Kühlschranks hoch oder schreibe auf, was dringend verbraucht werden muss.
-3. **🏷️ Echte Supermarkt-Angebote kombinieren:** Unsere KI kombiniert deine Vorräte mit den **aktuellen Angeboten in deiner Nähe** – auf Wunsch sogar **nur aus einem einzigen Supermarkt**!
+3. **🏷️ Echte Supermarkt-Angebote kombinieren:** Unsere KI kombiniert deine Vorräte mit den **aktuellen Angeboten deiner gewählten Märkte** – auf Wunsch sogar **nur aus einem einzigen Supermarkt**!
 4. **📲 Einkaufsliste & PDF-Export:** Du erhältst einen Wochenplan mit exakten Gramm-Angaben, Preisen pro Portion, **WhatsApp-Einkaufsliste** und **PDF zum Ausdrucken**.
 """)
   st.info("🎁 **1x kostenlos testen!** Danach einmalig nur **5,00 €** für unbegrenzten Zugriff (kein Abo!).")
@@ -112,14 +113,26 @@ ernaehrung = st.sidebar.selectbox("Küche / Ernährungsweise:", [
     "Vegetarisch", "Schnelle Küche (max. 30 Min.)", "Laktosefrei",
 ])
 st.sidebar.divider()
-st.sidebar.subheader("💰 Budget & Einkaufs-Modus")
+st.sidebar.subheader("💰 Budget & Supermärkte")
 budget_limit = st.sidebar.slider("Maximales Wochenbudget für Einkäufe (€):", min_value=10, max_value=150, value=35, step=5)
-einkaufs_modus = st.sidebar.radio("Einkaufs-Strategie:", ["Alle Supermärkte (maximale Ersparnis)", "Nur 1 Supermarkt (maximal bequem)"])
+gewaehlte_maerkte = st.sidebar.multiselect(
+    "Supermärkte auswählen (1 oder mehrere kombinieren):",
+    options=ALLE_SUPERMAERKTE,
+    default=["REWE", "Lidl", "ALDI", "Kaufland", "EDEKA", "PENNY", "Netto"],
+)
+if not gewaehlte_maerkte:
+  gewaehlte_maerkte = ["Lidl"]
 
-with st.spinner(f"Suche Supermärkte, Adressen & Angebote im 5 km Umkreis von {plz}..."):
-  aktuelle_angebote = get_lokale_angebote(plz, radius)
+einkaufs_modus = (
+    f"Nur 1 Supermarkt ({gewaehlte_maerkte[0]})"
+    if len(gewaehlte_maerkte) == 1
+    else f"Nur folgende Märkte kombinieren: {', '.join(gewaehlte_maerkte)}"
+)
 
-with st.sidebar.expander(f"📍 Märkte & Angebote in {plz} – 5 km ({len(aktuelle_angebote)} Treffer)", expanded=True):
+with st.spinner(f"Lade Angebote für PLZ {plz}..."):
+  aktuelle_angebote = get_lokale_angebote(plz, tuple(gewaehlte_maerkte))
+
+with st.sidebar.expander(f"🏷️ Aktuelle Angebote in {plz} ({len(aktuelle_angebote)} Treffer)", expanded=True):
   for angebot in aktuelle_angebote:
     st.write(f"• {angebot}")
 
@@ -151,7 +164,7 @@ with col2:
     st.subheader("♻️ 2. Zero-Waste (Reste-Retter) Modus")
     zero_waste_aktiv = st.checkbox("Strikten Reste-Retter-Modus aktivieren", value=True, help="Plant automatisch ein zweites Gericht für angebrochene Packungen ein!")
     ablaufende_zutaten = st.text_input("Zutaten, die dringend weg müssen (optional):", value="", placeholder="z. B. halber Becher Schmand, 2 Tomaten")
-    st.info(f"💰 **Budget-Limit:** max. {budget_limit} € • **Modus:** {einkaufs_modus}")
+    st.info(f"💰 **Budget-Limit:** max. {budget_limit} € • **Märkte:** {', '.join(gewaehlte_maerkte)}")
 
 if "ergebnis" not in st.session_state:
   st.session_state.ergebnis = None
