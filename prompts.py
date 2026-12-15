@@ -1,34 +1,37 @@
 WELCOME_TEXT = """
 ### So sparst du jede Woche bares Geld & vermeidest Lebensmittelverschwendung:
 
-1. **📍 Postleitzahl & Einstellungen wählen (links):**  
-   Gib deine PLZ ein, wähle Personenzahl, Tage (1–7), dein **Wochenbudget** sowie deine Lieblingsküche:  
+1. **🛒 Supermärkte & Einstellungen wählen (links):**  
+   Hake **1 oder mehrere Supermärkte** an, in denen du einkaufen möchtest, wähle Personenzahl, Tage (1–7), dein **Wochenbudget** sowie deine Lieblingsküche:  
    🇩🇪 *Deutsch* • 🇭🇺 *Ungarisch* • 🇵🇱 *Polnisch* • 🇹🇷 *Türkisch* • 🇬🇷 *Griechisch* • 🇮🇹 *Italienisch* • 🇨🇳 *Chinesisch* • 🇧🇦 *Bosnisch* • 🇷🇴 *Rumänisch* • 🥗 *Vegetarisch*
 2. **📸 Vorräte & Kühlschrank-Fotos angeben:**  
    Lade ein Foto deines offenen Kühlschranks hoch oder schreibe auf, was dringend verbraucht werden muss.
 3. **🏷️ Echte Supermarkt-Angebote kombinieren:**  
-   Unsere KI kombiniert deine Vorräte mit den **aktuellen Angeboten in deiner Nähe** – auf Wunsch sogar **nur aus einem einzigen Supermarkt**!
+   Unsere KI kombiniert deine Vorräte mit den **aktuellen Wochenangeboten deiner gewählten Märkte** – auf Wunsch sogar **nur aus einem einzigen Supermarkt**!
 4. **📲 Einkaufsliste & PDF-Export:**  
    Du erhältst einen Wochenplan mit exakten Gramm-Angaben, Preisen pro Portion, **WhatsApp-Einkaufsliste** und **PDF zum Ausdrucken**.
 """
 
 IMPRESSUM_TEXT = """
 **Angaben gemäß § 5 DDG:**  
-Zsolt Zagyi, Mengeder Str. 676, 44359 Dortmund, Deutschland  
+**Inhaberin & Betreiberin:** Virag Katalin Zagyi, Mengeder Str. 676, 44359 Dortmund, Deutschland  
+**Programmierung & Technische Umsetzung:** Zsolt Zagyi  
 
-**Kontakt:** E-Mail: zszagyi@gmail.com | Telefon: +49 152 04425958  
+**Kontakt:** E-Mail: zszagyi@gmail.com  
 
 **Umsatzsteuer-Hinweis:** Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung).  
 
-**Verantwortlich nach § 18 Abs. 2 MStV:** Zsolt Zagyi, Mengeder Str. 676, 44359 Dortmund.  
+**Verantwortlich nach § 18 Abs. 2 MStV:** Virag Katalin Zagyi, Mengeder Str. 676, 44359 Dortmund.  
+
+**Hinweis zu Preisen & Angeboten:** Alle angegebenen Preise sind unverbindliche Richtwerte ohne Gewähr. Je nach Bundesland, Region und Filiale können Abweichungen auftreten.  
 
 **EU-Streitschlichtung:** Plattform der EU-Kommission zur Online-Streitbeilegung: https://europa.eu. Wir sind nicht bereit oder verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen.
 """
 
 DSGVO_TEXT = """
-**1. Datenschutz auf einen Blick:** Personenbezogene Daten werden auf dieser Webseite nur im technisch notwendigen Umfang erhoben.  
+**1. Datenschutz auf einen Blick:** Personenbezogene Daten werden auf dieser Webseite nur im technisch notwendigen Umfang erhoben. Verantwortliche Stelle: Virag Katalin Zagyi (zszagyi@gmail.com).  
 **2. KI-Analyse (Fotos & Text):** Hochgeladene Fotos und Texteingaben werden zur Erstellung Ihres Wochenplans an die **Google Gemini API** (Google Ireland Limited, Dublin 4, Irland) übertragen und nicht dauerhaft auf unseren Servern gespeichert.  
-**3. Lokale Angebotssuche:** Ihre PLZ wird anonymisiert an Schnittstellen von Marktguru und OpenStreetMap übermittelt.  
+**3. Tägliche Angebots-Berechnung:** Zur Ermittlung aktueller Richtpreise für die gewählten Supermärkte werden keine personenbezogenen Daten übermittelt.  
 **4. Hosting:** Bereitstellung über Streamlit Community Cloud (Snowflake Inc.).  
 **5. Ihre Rechte:** Auskunft, Berichtigung oder Löschung Ihrer Daten jederzeit über zszagyi@gmail.com.
 """
@@ -65,7 +68,7 @@ def baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_
     prio = f"- Verbrauche zuerst: {ablaufende_zutaten.strip()}!\n" if ablaufende_zutaten.strip() else ""
     zw = f"RESTE-VERWERTUNG:\n{prio}- Angebrochene Packungen sinnvoll in einem zweiten Gericht nutzen ([♻️ Reste-Verwertung])."
 
-  modus = "- Kaufe alles in EINEM einzigen Supermarkt aus der Liste!" if "Nur 1 Supermarkt" in einkaufs_modus else "- Nutze die Supermärkte aus der Liste."
+  modus = "- Kaufe alles in EINEM einzigen Supermarkt aus der gewählten Liste!" if "Nur 1 Supermarkt" in einkaufs_modus else f"- {einkaufs_modus}"
   stil = "- Plane beliebte Gerichte der deutschen Küche."
   for key, desc in KUECHEN_MAP.items():
     if key in ernaehrung:
@@ -73,15 +76,15 @@ def baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_
       break
 
   return (
-      f"{rolle} (PLZ: {plz}). Erstelle einen {tage}-Tage-Speiseplan für {personen} Personen (Küche: {ernaehrung}).\n\n"
-      f"BUDGET-REGEL:\n{budget_rule}\n{modus}\n\n"
+      f"{rolle} Erstelle einen {tage}-Tage-Speiseplan für {personen} Personen (Küche: {ernaehrung}).\n\n"
+      f"BUDGET- & MARKT-REGEL:\n{budget_rule}\n{modus}\n\n"
       f"KÜCHENSTIL:\n{stil}\n\nVORHANDENE ZUTATEN:\n- Text: {vorrat_info}\n- Fotos: Nur sichtbare Lebensmittel aus hochgeladenen Fotos nutzen.\n\n"
-      f"SUPERMÄRKTE IN DER NÄHE (PLZ {plz}, Umkreis {radius} km):\n{angebote_text}\n\n{zw}\n\n"
+      f"AKTUELLE SUPERMARKT-ANGEBOTE (nur diese gewählten Märkte nutzen):\n{angebote_text}\n\n{zw}\n\n"
       f"WICHTIGE FORMAT- & ADRESS-REGELN:\n"
       f"- Schreibe VOR JEDEM EINZELNEN TAG exakt das Trennzeichen ---TAG_START---!\n"
       f"- Direkt unter jedem Tag MÜSSEN sofort die dazugehörigen Zutaten (mit exakten Gramm/ml/Stück für {personen} Personen) UND danach nach einer Leerzeile die Zubereitung stehen!\n"
       f"- Schreibe nach dem letzten Tag exakt das Trennzeichen ---BILANZ_START--- für die Gesamtkosten.\n"
-      f"- ABSOLUTES VERBOT VON ERFUNDENEN ADRESSEN: Übernimm den Supermarkt-Namen und die Klammer-Adresse EXAKT 1:1 aus der Liste oben! Schreibe NIEMALS eigene Straßennamen oder Hausnummern dazu!\n\n"
+      f"- ABSOLUTES VERBOT VON ERFUNDENEN ADRESSEN: Übernimm nur den Supermarkt-Namen aus der Liste oben! Schreibe NIEMALS Straßennamen, Hausnummern oder Postleitzahlen dazu!\n\n"
       f"STRUKTUR TEIL 1:\n"
       f"**Erkannte Vorräte zu Hause:** [Kurze Info]\n\n"
       f"---TAG_START---\n"
@@ -96,5 +99,5 @@ def baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_
       f"**♻️ Zero-Waste-Bilanz & Wochen-Gesamtkosten:** [Summe in € + Budget-Check]\n\n"
       f"---LISTE_START---\n\n"
       f"STRUKTUR TEIL 2 (Einkaufsliste fürs Handy):\n"
-      f"Sortiere nach Supermärkten (übernimm den Namen und die Klammer-Adresse EXAKT 1:1 aus der Liste oben, erfinde KEINE Straßen oder Hausnummern!). Nutze Checkboxen (☐), Packungsgröße und Preis."
+      f"Sortiere nach den gewählten Supermärkten (erfinde KEINE Straßen, Hausnummern oder PLZ!). Nutze Checkboxen (☐), Packungsgröße und Preis."
   )
