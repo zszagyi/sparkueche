@@ -13,27 +13,64 @@ WELCOME_TEXT = """
 """
 
 IMPRESSUM_TEXT = """
-**Angaben gemäß § 5 DDG:**  
+**Angaben gemäß § 5 DDG (Digitale-Dienste-Gesetz):**  
 **Inhaberin & Betreiberin:** Virag Katalin Zagyi, Mengeder Str. 676, 44359 Dortmund, Deutschland  
 **Programmierung & Technische Umsetzung:** Zsolt Zagyi  
 
-**Kontakt:** E-Mail: zszagyi@gmail.com  
+**Kontakt:**  
+E-Mail: zszagyi@gmail.com  
 
-**Umsatzsteuer-Hinweis:** Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung).  
+**Umsatzsteuer-Hinweis:**  
+Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung).  
 
-**Verantwortlich nach § 18 Abs. 2 MStV:** Virag Katalin Zagyi, Mengeder Str. 676, 44359 Dortmund.  
+**Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV:**  
+Virag Katalin Zagyi, Mengeder Str. 676, 44359 Dortmund.  
 
-**Hinweis zu Preisen & Angeboten:** Alle angegebenen Preise sind unverbindliche Richtwerte ohne Gewähr. Je nach Bundesland, Region und Filiale können Abweichungen auftreten.  
+---
 
-**EU-Streitschlichtung:** Plattform der EU-Kommission zur Online-Streitbeilegung: https://europa.eu. Wir sind nicht bereit oder verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen.
+### ⚖️ Haftungsausschluss (Disclaimer) & Rechtliche Hinweise
+
+**1. Haftung für KI-generierte Inhalte, Rezepte & Lebensmittel-Sicherheit:**  
+Die erstellten Wochenpläne, Rezepte, Mengenangaben und Nährwert- bzw. Kostenkalkulationen werden automatisiert mithilfe künstlicher Intelligenz (KI) generiert. KI-Systeme können trotz sorgfältiger Programmierung ungenaue oder fehlerhafte Angaben liefern.  
+- **Allergene & Unverträglichkeiten:** Nutzer sind verpflichtet, alle vorgeschlagenen Zutaten und Produkte vor dem Einkauf und Verzehr eigenverantwortlich auf Allergene, Unverträglichkeiten und individuelle Ernährungsbedürfnisse zu prüfen.  
+- **Lebensmittelhygiene & Foto-Erkennung:** Bei der Verarbeitung eigener Vorräte und hochgeladener Kühlschrank-Fotos liegt die Prüfung von Frische, Mindesthaltbarkeitsdatum und Genießbarkeit allein beim Nutzer. Für gesundheitliche Schäden oder verdorbene Lebensmittel wird – außer bei Vorsatz oder grober Fahrlässigkeit – keine Haftung übernommen.
+
+**2. Unverbindlichkeit von Supermarkt-Preisen & Angeboten:**  
+Alle angezeigten Produktpreise, Angebotsdaten und Gesamtkosten-Berechnungen sind unverbindliche Richtwerte ohne Gewähr. Je nach Bundesland, Region, Handelsgesellschaft (z. B. ALDI Nord/Süd, regionale EDEKA-/REWE-Märkte) und einzelner Filiale können die tatsächlichen Preise und Verfügbarkeiten vor Ort erheblich abweichen. Ein Anspruch auf Erwerb zu den genannten Preisen besteht nicht.
+
+**3. Marken- und Urheberrechtshinweis:**  
+Alle genannten Supermarkt-Namen und Logos (z. B. REWE, Lidl, ALDI, Kaufland, EDEKA, Marktkauf, PENNY, Netto, NORMA, Globus, HIT) sind eingetragene Marken der jeweiligen Rechteinhaber und dienen hier ausschließlich der Orientierung und Einkaufsplanung. SparKüche PRO steht in keiner geschäftlichen, offiziellen oder gesponserten Verbindung zu diesen Unternehmen.
+
+**4. Haftung für eigene Inhalte & Verfügbarkeit:**  
+Als Diensteanbieter sind wir gemäß § 7 Abs. 1 DDG für eigene Inhalte auf diesen Seiten nach den allgemeinen Gesetzen verantwortlich. Eine Haftung für leichte Fahrlässigkeit ist – soweit gesetzlich zulässig und keine wesentlichen Vertragspflichten oder Leben, Körper und Gesundheit betroffen sind – ausgeschlossen. Eine ununterbrochene technische Verfügbarkeit der Web-App wird nicht garantiert.
+
+**5. Haftung für externe Links (z. B. WhatsApp-Teilen):**  
+Unser Angebot enthält Links zu externen Diensten Dritter (z. B. WhatsApp, EU-Streitschlichtungsplattform), auf deren Inhalte wir keinen Einfluss haben. Für die Inhalte der verlinkten Seiten ist stets der jeweilige Anbieter oder Betreiber verantwortlich.
+
+**6. EU-Streitschlichtung & Verbraucherschlichtung:**  
+Plattform der EU-Kommission zur Online-Streitbeilegung (OS): https://europa.eu.  
+Wir sind nicht bereit oder verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen.
 """
 
 DSGVO_TEXT = """
-**1. Datenschutz auf einen Blick:** Personenbezogene Daten werden auf dieser Webseite nur im technisch notwendigen Umfang erhoben. Verantwortliche Stelle: Virag Katalin Zagyi (zszagyi@gmail.com).  
-**2. KI-Analyse (Fotos & Text):** Hochgeladene Fotos und Texteingaben werden zur Erstellung Ihres Wochenplans an die **Google Gemini API** (Google Ireland Limited, Dublin 4, Irland) übertragen und nicht dauerhaft auf unseren Servern gespeichert.  
-**3. Tägliche Angebots-Berechnung:** Zur Ermittlung aktueller Richtpreise für die gewählten Supermärkte werden keine personenbezogenen Daten übermittelt.  
-**4. Hosting:** Bereitstellung über Streamlit Community Cloud (Snowflake Inc.).  
-**5. Ihre Rechte:** Auskunft, Berichtigung oder Löschung Ihrer Daten jederzeit über zszagyi@gmail.com.
+**1. Datenschutz auf einen Blick:**  
+Personenbezogene Daten werden auf dieser Webseite nur im technisch notwendigen Umfang erhoben.  
+**Verantwortliche Stelle (Art. 4 Abs. 7 DSGVO):** Virag Katalin Zagyi, Mengeder Str. 676, 44359 Dortmund, E-Mail: zszagyi@gmail.com.  
+
+**2. KI-Analyse (Fotos & Texteingaben):**  
+Hochgeladene Fotos und Texteingaben werden ausschließlich zur Erstellung Ihres persönlichen Wochenplans und Ihrer Einkaufsliste verschlüsselt an die **Google Gemini API** (Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Irland) übertragen und nicht dauerhaft auf unseren Servern gespeichert. Bitte laden Sie keine Fotos von Personen, Gesichtern oder vertraulichen Dokumenten hoch.  
+
+**3. Tägliche Angebots-Ermittlung:**  
+Zur Ermittlung aktueller Richtpreise für die gewählten Supermärkte werden keine personenbezogenen Daten der Nutzer an Dritte übermittelt.  
+
+**4. Lokale Speicherung (Browser Storage):**  
+Zur Verwaltung des kostenlosen Testzugangs und des PRO-Freischaltstatus werden technische Statusdaten lokal im Speicher Ihres Browsers (Local Storage) abgelegt.  
+
+**5. Hosting & Auftragsverarbeitung:**  
+Die Bereitstellung der Web-Anwendung erfolgt über die **Streamlit Community Cloud** (Snowflake Inc.). Hierbei werden technisch notwendige Verbindungsdaten (z. B. IP-Adresse, Browsertyp) zur Auslieferung der Seite verarbeitet.  
+
+**6. Ihre Rechte nach der DSGVO:**  
+Sie haben jederzeit das Recht auf unentgeltliche Auskunft über Ihre gespeicherten personenbezogenen Daten, deren Herkunft und Empfänger sowie ein Recht auf Berichtigung, Sperrung oder Löschung dieser Daten sowie ein Beschwerderecht bei der zuständigen Datenschutz-Aufsichtsbehörde (LDI NRW). Kontakt: zszagyi@gmail.com.
 """
 
 KUECHEN_MAP = {
