@@ -101,10 +101,34 @@ def render_einkaufsliste_mit_logos(liste_text: str):
             )
     st.html(html_out + "</div>")
 @st.cache_data(ttl=86400, show_spinner=False)
-def get_stores_photon_v20(plz: str):
+def resolve_coord_v21(elat: float, elon: float, fallback_city: str) -> str:
     d = chr(46)
-    stores, city, lat, lon = {}, "", None, None
-    hdrs = {"User-Agent": "SparKuechePRO/20.0"}
+    try:
+        r = requests.get(
+            f"https://photon{d}komoot{d}io/reverse",
+            params={"lat": elat, "lon": elon, "lang": "de"},
+            headers={"User-Agent": "SparKuechePRO/21.0"},
+            timeout=3,
+        )
+        if r.status_code == 200 and r.json().get("features"):
+            p = r.json()["features"][0].get("properties", {})
+            st_n = (p.get("street") or "").strip()
+            hn_n = (p.get("housenumber") or "").strip()
+            pc_n = str(p.get("postcode") or "").strip()
+            ct_n = (p.get("city") or p.get("town") or p.get("village") or fallback_city).strip()
+            if len(pc_n) == 5 and pc_n.isdigit():
+                if st_n:
+                    return f"{st_n} {hn_n}".strip() + f", {pc_n} {ct_n}".strip()
+                return f"{pc_n} {ct_n}".strip()
+    except Exception:
+        pass
+    return ""
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_stores_hybrid_v21(plz: str):
+    d = chr(46)
+    stores, best_d, city, lat, lon = {}, {}, "", None, None
+    hdrs = {"User-Agent": "SparKuechePRO/21.0 (zszagyi@gmail.com)"}
 
     # 1. A keresett PLZ középpontja
     try:
@@ -126,25 +150,57 @@ def get_stores_photon_v20(plz: str):
     if lat is None:
         return stores, city
 
-    # 2. Márkánkénti célzott keresés 5 km-es körzetben saját PLZ-vel és utcával
-    chains = [
-        ("rewe", "REWE"),
-        ("lidl", "Lidl"),
-        ("aldi", "ALDI"),
-        ("edeka", "EDEKA"),
-        ("kaufland", "Kaufland"),
-        ("penny", "PENNY"),
-        ("netto", "Netto"),
-        ("norma", "NORMA"),
-        ("globus", "Globus"),
-        ("marktkauf", "Marktkauf"),
-        ("hit", "HIT"),
-    ]
-    for bk, label in chains:
+    # 2. Overpass: az ÖSSZES nyitva tartó üzlet 5 km-es körzetben
+    q = (
+        f'[out:json][timeout:12];'
+        f'nw["shop"~"supermarket|discount|department_store|hypermarket"]'
+        f'(around:5000,{lat},{lon});out center tags;'
+    )
+    closed_keys = ("disused:shop", "abandoned:shop", "was:shop", "demolished:shop", "end_date")
+    for op_url in [f"https://overpass-api{d}de/api/interpreter", f"https://overpass{d}kumi{d}systems/api/interpreter"]:
+        try:
+            resp = requests.post(op_url, data={"data": q}, headers=hdrs, timeout=10)
+            if resp.status_code == 200:
+                for el in resp.json().get("elements", []):
+                    t = el.get("tags", {})
+                    if any(t.get(k) for k in closed_keys) or t.get("opening_hours") == "off":
+                        continue
+                    rn = (t.get("brand") or t.get("operator") or t.get("name") or "").strip()
+                    bk = normalize_brand(rn)
+                    elat = el.get("lat") or el.get("center", {}).get("lat")
+                    elon = el.get("lon") or el.get("center", {}).get("lon")
+                    if bk in SUPERMARKET_KEYS and elat and elon:
+                        km = calc_km(lat, lon, float(elat), float(elon))
+                        if km <= 5.0 and (bk not in best_d or km < best_d[bk]):
+                            st_s = t.get("addr:street", "").strip()
+                            hn_s = t.get("addr:housenumber", "").strip()
+                            pc_s = t.get("addr:postcode", "").strip()
+                            ct_s = t.get("addr:city", city).strip()
+                            adr = ""
+                            if st_s and len(pc_s) == 5 and pc_s.isdigit():
+                                adr = f"{st_s} {hn_s}".strip() + f", {pc_s} {ct_s}".strip()
+                            else:
+                                adr = resolve_coord_v21(float(elat), float(elon), ct_s)
+                            if adr:
+                                best_d[bk] = km
+                                stores[bk] = adr
+                if stores:
+                    break
+        except Exception:
+            continue
+
+    # 3. Photon kiegészítés: ha egy lánc még hiányzik az 5 km-es körből
+    for bk, label in [
+        ("rewe", "REWE"), ("lidl", "Lidl"), ("aldi", "ALDI"), ("edeka", "EDEKA"),
+        ("kaufland", "Kaufland"), ("penny", "PENNY"), ("netto", "Netto"),
+        ("norma", "NORMA"), ("globus", "Globus"), ("marktkauf", "Marktkauf"), ("hit", "HIT"),
+    ]:
+        if bk in stores:
+            continue
         try:
             r = requests.get(
                 f"https://photon{d}komoot{d}io/api",
-                params={"q": f"{label} {city or plz}", "lat": lat, "lon": lon, "limit": 8, "lang": "de"},
+                params={"q": label, "lat": lat, "lon": lon, "limit": 6, "lang": "de"},
                 headers=hdrs,
                 timeout=3,
             )
@@ -160,26 +216,26 @@ def get_stores_photon_v20(plz: str):
                     if len(c) < 2:
                         continue
                     km = calc_km(lat, lon, float(c[1]), float(c[0]))
+                    pc_n = str(p.get("postcode") or "").strip()
                     st_n = (p.get("street") or "").strip()
                     hn_n = (p.get("housenumber") or "").strip()
-                    pc_n = str(p.get("postcode") or "").strip()
                     ct_n = (p.get("city") or p.get("town") or p.get("village") or city).strip()
-                    if km <= 5.0 and km < best_km and st_n and len(pc_n) == 5 and pc_n.isdigit():
+                    if km <= 5.0 and km < best_km and len(pc_n) == 5 and pc_n.isdigit():
                         best_km = km
-                        stores[bk] = f"{st_n} {hn_n}".strip() + f", {pc_n} {ct_n}".strip()
+                        stores[bk] = (f"{st_n} {hn_n}".strip() + f", {pc_n} {ct_n}".strip()) if st_n else f"{pc_n} {ct_n}".strip()
         except Exception:
             continue
 
     return stores, city
 
 def get_filial_adressen(plz: str, radius_km: int = 5):
-    return get_stores_photon_v20(plz)
+    return get_stores_hybrid_v21(plz)
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def get_lokale_angebote(plz: str, radius_km: int = 5):
     d = chr(46)
     out = []
-    stores, city = get_stores_photon_v20(plz)
+    stores, city = get_stores_hybrid_v21(plz)
     fb = f"{plz} {city}".strip()
     hdrs = {
         "User-Agent": "Mozilla/5.0",
