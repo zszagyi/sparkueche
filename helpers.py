@@ -103,7 +103,8 @@ def get_lokale_angebote(gewaehlte_maerkte: tuple = None):
     from concurrent.futures import ThreadPoolExecutor
 
     d = chr(46)
-    allowed = {detect_chain(m)[0] for m in (gewaehlte_maerkte or ALLE_SUPERMAERKTE) if detect_chain(m)[0]}
+    selected = list(gewaehlte_maerkte) if gewaehlte_maerkte else list(ALLE_SUPERMAERKTE)
+    allowed = {detect_chain(m)[0] for m in selected if detect_chain(m)[0]}
     if not allowed:
         allowed = {detect_chain(m)[0] for m in ALLE_SUPERMAERKTE}
 
@@ -119,9 +120,9 @@ def get_lokale_angebote(gewaehlte_maerkte: tuple = None):
         try:
             r = requests.get(
                 api_url,
-                params={"as": "web", "limit": 8, "offset": 0, "q": q, "zipCode": "10115"},
+                params={"as": "web", "limit": 20, "offset": 0, "q": q, "zipCode": "44359"},
                 headers=hdrs,
-                timeout=3,
+                timeout=4,
             )
             if r.status_code == 200:
                 for it in r.json().get("results", []):
@@ -129,28 +130,32 @@ def get_lokale_angebote(gewaehlte_maerkte: tuple = None):
                     bk, lbl = detect_chain(laden)
                     if not bk or bk not in allowed:
                         continue
-                    if it.get("price", 0) > 0:
-                        p_str = f"{it['price']:.2f}".replace(".", ",")
-                        items.append(f"{lbl}: {it.get('product', {}).get('name', q)} – {p_str} €")
+                    preis = it.get("price", 0)
+                    if preis and preis > 0:
+                        p_str = f"{preis:.2f}".replace(".", ",")
+                        prod = it.get("product", {}).get("name", q).strip()
+                        beschr = (it.get("description") or "").strip()
+                        info = f" ({beschr[:30]})" if beschr else ""
+                        items.append(f"{lbl}: {prod}{info} – {p_str} €")
         except Exception:
             pass
         return items
 
+    queries = [
+        "Hähnchen", "Hackfleisch", "Schnitzel", "Wurst",
+        "Kartoffeln", "Tomaten", "Paprika", "Gemüse",
+        "Käse", "Milch", "Sahne", "Butter", "Joghurt",
+        "Nudeln", "Reis", "Brot", "Eier", "Öl",
+    ] + [m for m in selected if detect_chain(m)[0]]
+
     out = []
-    queries = ["Hähnchen", "Hackfleisch", "Kartoffeln", "Pasta", "Käse", "Gemüse"]
-    with ThreadPoolExecutor(max_workers=6) as ex:
-        for res in ex.map(fetch_q, queries):
-            for z in res:
-                if z not in out:
-                    out.append(z)
+    with ThreadPoolExecutor(max_workers=10) as ex:
+        for res in ex.map(fetch_q, list(dict.fromkeys(queries))):
+            for line in res:
+                if line not in out:
+                    out.append(line)
 
-    for m in (gewaehlte_maerkte or ALLE_SUPERMAERKTE):
-        bk, lbl = detect_chain(m)
-        if bk in allowed and not any(detect_chain(x.split(":")[0])[0] == bk for x in out):
-            out.append(f"{lbl}: Aktuelle Wochenangebote")
-
-    return out[:35]
+    return out[:60]
 
 def get_filial_adressen(plz: str = "", radius_km: int = 5):
     return {detect_chain(m)[0]: m for m in ALLE_SUPERMAERKTE}, ""
-
