@@ -5,6 +5,7 @@ from helpers import (
     ALLE_SUPERMAERKTE,
     erstelle_pdf,
     get_lokale_angebote,
+    get_total_subscribers,
     get_total_visitors,
     render_einkaufsliste_mit_logos,
     render_share_box,
@@ -65,9 +66,9 @@ st.markdown("""
 def show_welcome_dialog():
   st.markdown("""
 ### So sparst du jede Woche bares Geld & vermeidest Lebensmittelverschwendung:
-1. **🛒 Supermärkte & Einstellungen wählen (links):** Hake **1 oder mehrere Supermärkte** an, in denen du einkaufen möchtest, sowie Personenzahl, Tage (1–7), dein **Wochenbudget** und deine Lieblingsküche.
+1. **🛒 Supermärkte & Einstellungen wählen (links):** Hake **1 oder mehrere Supermärkte** an, in denen du einkaufen möchtest, sowie Personenzahl, Tage (1–7), dein **Wochenbudget** sowie deine Lieblingsküche.
 2. **📸 Vorräte & Kühlschrank-Fotos angeben:** Lade ein Foto deines offenen Kühlschranks hoch oder schreibe auf, was dringend verbraucht werden muss.
-3. **🏷️ Echte Supermarkt-Angebote kombinieren:** Unsere KI kombiniert deine Vorräte mit den **täglichen Angeboten deiner gewählten Märkte** – auf Wunsch sogar **nur aus einem einzigen Supermarkt**!
+3. **🏷️ Echte Supermarkt-Angebote kombinieren:** Unsere KI kombiniert deine Vorräte mit den **aktuellen Wochenangeboten deiner gewählten Märkte** – auf Wunsch sogar **nur aus einem einzigen Supermarkt**!
 4. **📲 Einkaufsliste & PDF-Export:** Du erhältst einen Wochenplan mit exakten Gramm-Angaben, Preisen pro Portion, **WhatsApp-Einkaufsliste** und **PDF zum Ausdrucken**.
 """)
   st.info("🎁 **1x kostenlos testen!** Danach einmalig nur **5,00 €** für unbegrenzten Zugriff (kein Abo!).")
@@ -145,9 +146,16 @@ if "besucher_gezaehlt" not in st.session_state:
 else:
   is_new_visit = False
 
+is_new_sub = False
+if st.session_state.is_pro and not st.session_state.get("is_promo") and not st.session_state.get("sub_gezaehlt"):
+  st.session_state.sub_gezaehlt = True
+  is_new_sub = True
+
 gesamt_besucher = get_total_visitors(is_new_visit)
+gesamt_abonnenten = get_total_subscribers(is_new_sub)
 st.sidebar.divider()
 st.sidebar.caption(f"👁️ Seitenaufrufe gesamt: **{gesamt_besucher}**")
+st.sidebar.caption(f"⭐ PRO-Nutzer gesamt: **{gesamt_abonnenten}**")
 
 col1, col2 = st.columns(2)
 with col1:
@@ -201,20 +209,38 @@ else:
     try:
       client = genai.Client(api_key=api_key)
       prompt = baue_prompt("Deutschland", 5, tage, personen, ernaehrung, budget_limit, einkaufs_modus, vorrat_text, aktuelle_angebote, zero_waste_aktiv, ablaufende_zutaten)
-      contents = [prompt]
+      contents = []
       if uploaded_files:
+        prompt = (
+            "WICHTIGE BILD-ANALYSE-AUFGABE:\n"
+            "Analysiere zuerst SEHR GENAU alle hochgeladenen Kühlschrank- bzw. Vorratsfotos! "
+            "Erkenne jedes einzelne sichtbare Lebensmittel, Gemüse, Obst, Milchprodukte, Fleisch, Wurst, Eier, Gläser, Flaschen und Verpackungen "
+            "und liste sie unter '**Erkannte Vorräte zu Hause:**' konkret auf. Nutze diese erkannten Lebensmittel aktiv im Wochenplan!\n\n"
+            + prompt
+        )
         for f in uploaded_files:
           img = Image.open(f)
-          img.thumbnail((640, 640))
+          if img.mode != "RGB":
+            img = img.convert("RGB")
+          img.thumbnail((1280, 1280))
           contents.append(img)
+      contents.append(prompt)
 
-      jeloltek = get_fast_gemini_models(api_key) or ["gemini-flash-latest"]
-      fast_cfg = types.GenerateContentConfig(temperature=0.7, thinking_config=types.ThinkingConfig(thinking_budget=0))
+      alle_modelle = get_fast_gemini_models(api_key) or ["gemini-flash-latest"]
+      if uploaded_files:
+        flash_only = [m for m in alle_modelle if "lite" not in m]
+        jeloltek = flash_only + alle_modelle
+        cfg_list = [types.GenerateContentConfig(temperature=0.4), None]
+      else:
+        jeloltek = alle_modelle
+        fast_cfg = types.GenerateContentConfig(temperature=0.7, thinking_config=types.ThinkingConfig(thinking_budget=0))
+        cfg_list = [fast_cfg, None]
+
       live_box = st.empty()
       volle_antwort, sikerult, utolso_hiba = "", False, ""
 
-      for modell_nev in jeloltek[:3]:
-        for cfg in [fast_cfg, None]:
+      for modell_nev in dict.fromkeys(jeloltek[:4]):
+        for cfg in cfg_list:
           try:
             volle_antwort = ""
             for chunk in client.models.generate_content_stream(model=modell_nev, contents=contents, config=cfg):
