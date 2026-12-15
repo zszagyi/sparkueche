@@ -98,12 +98,10 @@ def render_einkaufsliste_mit_logos(liste_text: str):
             )
     st.html(html_out + "</div>")
 @st.cache_data(ttl=86400, show_spinner=False)
-def get_official_plz_city(plz_code: str) -> str:
+def get_plz_city_v15(plz: str) -> str:
     d = chr(46)
-    if not (len(plz_code) == 5 and plz_code.isdigit()):
-        return ""
     try:
-        r = requests.get(f"https://api{d}zippopotam{d}us/de/{plz_code}", timeout=3)
+        r = requests.get(f"https://api{d}zippopotam{d}us/de/{plz}", timeout=4)
         if r.status_code == 200 and r.json().get("places"):
             return r.json()["places"][0].get("place name", "").strip()
     except Exception:
@@ -111,96 +109,62 @@ def get_official_plz_city(plz_code: str) -> str:
     return ""
 
 @st.cache_data(ttl=86400, show_spinner=False)
-def reverse_photon_exact(elat: float, elon: float, fallback_city: str) -> str:
-    d = chr(46)
-    try:
-        r = requests.get(
-            f"https://photon{d}komoot{d}io/reverse",
-            params={"lat": elat, "lon": elon, "lang": "de"},
-            headers={"User-Agent": "SparKuechePRO_Exact/13.0"},
-            timeout=3,
-        )
-        if r.status_code == 200 and r.json().get("features"):
-            p = r.json()["features"][0].get("properties", {})
-            st_n = (p.get("street") or "").strip()
-            hn_n = (p.get("housenumber") or "").strip()
-            pc_n = str(p.get("postcode") or "").strip()
-            ct_n = (p.get("city") or p.get("town") or p.get("village") or fallback_city).strip()
-            if len(pc_n) == 5 and pc_n.isdigit():
-                real_ct = get_official_plz_city(pc_n) or ct_n
-                if st_n:
-                    return f"{st_n} {hn_n}".strip() + f", {pc_n} {real_ct}".strip()
-                return f"{pc_n} {real_ct}".strip()
-    except Exception:
-        pass
-    return ""
+def get_stores_gemini_v15(plz: str):
+    import json
+    from google import genai
 
-@st.cache_data(ttl=86400, show_spinner=False)
-def get_stores_osm_v13(plz: str):
-    d = chr(46)
-    stores, best_d, city, lat, lon = {}, {}, "", None, None
-    try:
-        r = requests.get(f"https://api{d}zippopotam{d}us/de/{plz}", timeout=4)
-        if r.status_code == 200 and r.json().get("places"):
-            p = r.json()["places"][0]
-            lat = float(p["latitude"])
-            lon = float(p["longitude"])
-            city = p.get("place name", "").strip()
-    except Exception:
-        pass
-    if lat is None:
+    stores = {}
+    city = get_plz_city_v15(plz)
+    api_key = st.secrets.get("GEMINI_API_KEY", "")
+    if not api_key:
         return stores, city
 
-    q = (
-        f'[out:json][timeout:12];'
-        f'nwr["shop"~"supermarket|discount|department_store|hypermarket"]'
-        f'(around:5000,{lat},{lon});out center tags;'
-    )
-    closed_keys = ("disused:shop", "abandoned:shop", "was:shop", "demolished:shop", "end_date")
-    hdrs = {"User-Agent": "SparKuechePRO_Exact/13.0 (zszagyi@gmail.com)"}
+    try:
+        client = genai.Client(api_key=api_key)
+        models = sorted(
+            [
+                m.name.replace("models/", "")
+                for m in client.models.list()
+                if "flash" in m.name and not any(x in m.name for x in ["image", "audio", "tts", "embedding", "lite"])
+            ],
+            reverse=True,
+        )[:2] or ["gemini-2.5-flash"]
 
-    for op_url in [f"https://overpass-api{d}de/api/interpreter", f"https://overpass{d}kumi{d}systems/api/interpreter"]:
-        try:
-            resp = requests.post(op_url, data={"data": q}, headers=hdrs, timeout=10)
-            if resp.status_code == 200:
-                for el in resp.json().get("elements", []):
-                    t = el.get("tags", {})
-                    if any(t.get(k) for k in closed_keys) or t.get("opening_hours") == "off":
-                        continue
-                    rn = (t.get("brand") or t.get("operator") or t.get("name") or "").strip()
-                    bk = normalize_brand(rn)
-                    elat = el.get("lat") or el.get("center", {}).get("lat")
-                    elon = el.get("lon") or el.get("center", {}).get("lon")
-                    if bk in SUPERMARKET_KEYS and elat and elon:
-                        km = calc_km(lat, lon, float(elat), float(elon))
-                        if km <= 5.0 and (bk not in best_d or km < best_d[bk]):
-                            st_s = t.get("addr:street", "").strip()
-                            hn_s = t.get("addr:housenumber", "").strip()
-                            pc_s = t.get("addr:postcode", "").strip()
-                            ct_s = t.get("addr:city", "").strip()
-                            adr = ""
-                            if st_s and len(pc_s) == 5 and pc_s.isdigit():
-                                real_ct = get_official_plz_city(pc_s) or ct_s or city
-                                adr = f"{st_s} {hn_s}".strip() + f", {pc_s} {real_ct}".strip()
-                            else:
-                                adr = reverse_photon_exact(float(elat), float(elon), city)
-                            if adr:
-                                best_d[bk] = km
-                                stores[bk] = adr
+        prompt = (
+            f"Liste alle real existierenden, aktuell geöffneten Supermärkte und Discounter "
+            f"(aus: REWE, Lidl, ALDI, Kaufland, EDEKA, Marktkauf, PENNY, Netto, NORMA, Globus, HIT) "
+            f"im Umkreis von 5 km um die deutsche Postleitzahl {plz} ({city}) auf. "
+            f"WICHTIG: Gib für jede Filiale die echte Straße, Hausnummer, die EIGENE Postleitzahl der Filiale "
+            f"(nicht {plz}, falls die Filiale in einem Nachbarbezirk liegt!) und den Ort an. "
+            f"Keine erfundenen oder geschlossenen Märkte! "
+            f'Antworte ausschließlich als JSON-Objekt: {{"Markenname": "Straße Hausnummer, PLZ Ort"}}'
+        )
+        for mn in dict.fromkeys(models):
+            try:
+                resp = client.models.generate_content(model=mn, contents=prompt)
+                m = re.search(r"\{.*\}", (resp.text or ""), re.DOTALL)
+                if m:
+                    for k, v in json.loads(m.group(0)).items():
+                        bk = normalize_brand(k)
+                        if bk in SUPERMARKET_KEYS and isinstance(v, str) and len(v.strip()) > 8:
+                            stores[bk] = v.strip()
                 if stores:
                     break
-        except Exception:
-            continue
+            except Exception:
+                continue
+    except Exception:
+        pass
+
     return stores, city
 
 def get_filial_adressen(plz: str, radius_km: int = 5):
-    return get_stores_osm_v13(plz)
+    return get_stores_gemini_v15(plz)
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def get_lokale_angebote(plz: str, radius_km: int = 5):
     d = chr(46)
     out = []
-    stores, city = get_stores_osm_v13(plz)
+    stores, city = get_stores_gemini_v15(plz)
     fb = f"{plz} {city}".strip()
     hdrs = {
         "User-Agent": "Mozilla/5.0",
@@ -223,9 +187,9 @@ def get_lokale_angebote(plz: str, radius_km: int = 5):
                 for it in r.json().get("results", []):
                     laden = it.get("advertisers", [{}])[0].get("name", "").strip()
                     bk = normalize_brand(laden)
-                    if bk not in SUPERMARKET_KEYS or bk not in stores:
+                    if bk not in SUPERMARKET_KEYS or (stores and bk not in stores):
                         continue
-                    adr = stores[bk]
+                    adr = stores.get(bk) or fb
                     if it.get("price", 0) > 0:
                         p_str = f"{it['price']:.2f}".replace(".", ",")
                         z = f"{laden} ({adr}): {it.get('product', {}).get('name', q)} – {p_str} €"
