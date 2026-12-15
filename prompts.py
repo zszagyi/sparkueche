@@ -14,8 +14,13 @@ WELCOME_TEXT = """
 
 IMPRESSUM_TEXT = """
 **Angaben gemäß § 5 DDG (Digitale-Dienste-Gesetz):**  
-**Inhaberin & Betreiberin:** Virag Katalin Zagyi, Mengeder Str. 676, 44359 Dortmund, Deutschland  
-**Programmierung & Technische Umsetzung:** Zsolt Zagyi  
+**Inhaberin & Betreiberin:**  
+Virag Katalin Zagyi  
+Mengeder Str. 676  
+44359 Dortmund, Deutschland  
+
+**Programmierung & Technische Umsetzung:**  
+Zsolt Zagyi   
 
 **Kontakt:**  
 E-Mail: zszagyi@gmail.com  
