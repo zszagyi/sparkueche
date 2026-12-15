@@ -1,5 +1,7 @@
-import math
+import json
 import re
+from google import genai
+from google.genai import types
 from helpers_extra import (
     erstelle_pdf,
     get_store_badge_html,
@@ -89,32 +91,10 @@ def render_einkaufsliste_mit_logos(liste_text: str):
                 f' margin-bottom:3px;">{line.replace("**", "")}</div>'
             )
     st.html(html_out + "</div>")
-def calc_km(lat1, lon1, lat2, lon2):
-    import math
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    a = math.sin(math.radians(lat2 - lat1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
-    return 6371.0 * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-
-def resolve_exact_adr(elat, elon, fallback_plz, fallback_city):
-    d = chr(46)
-    try:
-        r = requests.get(f"https://photon{d}komoot{d}io/reverse", params={"lat": elat, "lon": elon, "lang": "de"}, headers={"User-Agent": "SparKueche/6"}, timeout=3)
-        if r.status_code == 200 and r.json().get("features"):
-            p = r.json()["features"][0].get("properties", {})
-            st_n = (p.get("street") or "").strip()
-            hn_n = (p.get("housenumber") or "").strip()
-            pc_n = (p.get("postcode") or fallback_plz).strip()
-            ct_n = (p.get("city") or p.get("town") or p.get("village") or fallback_city).strip()
-            if st_n:
-                return f"{st_n} {hn_n}".strip() + f", {pc_n} {ct_n}".strip()
-    except Exception:
-        pass
-    return ""
-
 @st.cache_data(ttl=86400, show_spinner=False)
-def get_stores_osm_v6(plz: str, radius_km: int = 5):
+def get_stores_osm_v5(plz: str, radius_km: int = 5):
     d = chr(46)
-    stores, best_d, city, lat, lon = {}, {}, "", None, None
+    stores, city, lat, lon = {}, "", None, None
     try:
         r = requests.get(f"https://api{d}zippopotam{d}us/de/{plz}", timeout=4)
         if r.status_code == 200 and r.json().get("places"):
@@ -127,7 +107,7 @@ def get_stores_osm_v6(plz: str, radius_km: int = 5):
     rm = int(radius_km * 1000)
     q = f'[out:json][timeout:12];nwr["shop"~"supermarket|discount|department_store|hypermarket"](around:{rm},{lat},{lon});out center tags;'
     try:
-        resp = requests.post(f"https://overpass-api{d}de/api/interpreter", data={"data": q}, headers={"User-Agent": "SparKueche/6"}, timeout=10)
+        resp = requests.post(f"https://overpass-api{d}de/api/interpreter", data={"data": q}, headers={"User-Agent": "SparKueche/5"}, timeout=10)
         if resp.status_code == 200:
             for el in resp.json().get("elements", []):
                 t = el.get("tags", {})
@@ -135,30 +115,22 @@ def get_stores_osm_v6(plz: str, radius_km: int = 5):
                     continue
                 rn = t.get("brand") or t.get("name") or ""
                 bk = normalize_brand(rn)
-                elat, elon = el.get("lat") or el.get("center", {}).get("lat"), el.get("lon") or el.get("center", {}).get("lon")
-                if bk in SUPERMARKET_KEYS and elat and elon:
-                    km = calc_km(lat, lon, float(elat), float(elon))
-                    if km <= radius_km and (bk not in best_d or km < best_d[bk]):
-                        best_d[bk] = km
-                        st_s, hn_s = t.get("addr:street", "").strip(), t.get("addr:housenumber", "").strip()
-                        pc_s, ct_s = t.get("addr:postcode", "").strip(), t.get("addr:city", city).strip()
-                        if st_s and pc_s:
-                            stores[bk] = f"{st_s} {hn_s}".strip() + f", {pc_s} {ct_s}".strip()
-                        else:
-                            exact = resolve_exact_adr(float(elat), float(elon), plz, ct_s)
-                            stores[bk] = exact if exact else (f"{st_s} {hn_s}, {plz} {ct_s}".strip(", ") if st_s else f"{plz} {ct_s}".strip())
+                if bk in SUPERMARKET_KEYS and bk not in stores:
+                    st_s, hn_s = t.get("addr:street", "").strip(), t.get("addr:housenumber", "").strip()
+                    pc_s, ct_s = t.get("addr:postcode", plz).strip(), t.get("addr:city", city).strip()
+                    stores[bk] = f"{st_s} {hn_s}, {pc_s} {ct_s}".strip(", ") if st_s else f"{pc_s} {ct_s}".strip()
     except Exception:
         pass
     return stores, city
 
 def get_filial_adressen(plz: str, radius_km: int = 5):
-    return get_stores_osm_v6(plz, radius_km)
+    return get_stores_osm_v5(plz, radius_km)
 
 @st.cache_data(ttl=1800, show_spinner=False)
 def get_lokale_angebote(plz: str, radius_km: int = 5):
     d = chr(46)
     out = []
-    stores, city = get_stores_osm_v6(plz, radius_km)
+    stores, city = get_stores_osm_v5(plz, radius_km)
     fb = f"{plz} {city}".strip()
     hdrs = {"User-Agent": "Mozilla/5.0", "x-clientkey": "WU/RH+PMG2xDYzrNJghhzw==", "x-apikey": "8Kk+pmbf//P255P2/2+P255P2/2+P255P2/2+P255P2="}
     for q in ["REWE", "Lidl", "ALDI", "EDEKA", "Kaufland", "PENNY", "Netto", "NORMA", "Globus", "Hähnchen", "Hackfleisch"]:
@@ -182,4 +154,3 @@ def get_lokale_angebote(plz: str, radius_km: int = 5):
         if not any(normalize_brand(x.split("(")[0]) == k for x in out):
             out.append(f"{k.upper()} ({adr}): Aktuelle Wochenangebote vor Ort")
     return out[:35] or [f"Supermärkte in {fb} (Umkreis {radius_km} km)"]
-
