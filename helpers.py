@@ -10,17 +10,8 @@ from helpers_extra import (
 import streamlit as st
 
 ALLE_SUPERMAERKTE = [
-    "REWE",
-    "Lidl",
-    "ALDI",
-    "Kaufland",
-    "EDEKA",
-    "Marktkauf",
-    "PENNY",
-    "Netto",
-    "NORMA",
-    "Globus",
-    "HIT",
+    "REWE", "Lidl", "ALDI", "Kaufland", "EDEKA",
+    "Marktkauf", "PENNY", "Netto", "NORMA", "Globus", "HIT",
 ]
 
 def format_day_card(txt: str) -> str:
@@ -53,10 +44,7 @@ def render_wochenplan_mit_bildern(plan_text: str, on_swap_day=None):
                     on_swap_day(day_idx, raw_part.strip())
 
 def render_einkaufsliste_mit_logos(liste_text: str):
-    html_out = (
-        '<div style="background:#FFFFFF; padding:16px; border-radius:12px;'
-        ' border:1px solid #E0E0E0; font-family:sans-serif; line-height:1.7;">'
-    )
+    html_out = '<div style="background:#FFFFFF; padding:16px; border-radius:12px; border:1px solid #E0E0E0; font-family:sans-serif; line-height:1.7;">'
     for raw in liste_text.split("\n"):
         line = raw.strip()
         if not line:
@@ -64,18 +52,11 @@ def render_einkaufsliste_mit_logos(liste_text: str):
         hdr = line.replace("**", "").replace("### ", "").replace("## ", "").replace("# ", "").lstrip("-*• ")
         badge = get_store_badge_html(hdr)
         if badge and "☐" not in line and "[ ]" not in line and "€" not in line:
-            html_out += (
-                '<div style="margin-top:14px; margin-bottom:6px; padding-bottom:6px;'
-                ' border-bottom:1px solid #EEE; display:flex; align-items:center;'
-                f' flex-wrap:wrap;">{badge}<strong style="font-size:15px;'
-                f' color:#111;">{hdr}</strong></div>'
-            )
+            html_out += f'<div style="margin-top:14px; margin-bottom:6px; padding-bottom:6px; border-bottom:1px solid #EEE; display:flex; align-items:center; flex-wrap:wrap;">{badge}<strong style="font-size:15px; color:#111;">{hdr}</strong></div>'
         else:
-            html_out += (
-                '<div style="padding-left:6px; font-size:14px; color:#333;'
-                f' margin-bottom:3px;">{line.replace("**", "")}</div>'
-            )
+            html_out += f'<div style="padding-left:6px; font-size:14px; color:#333; margin-bottom:3px;">{line.replace("**", "")}</div>'
     st.html(html_out + "</div>")
+
 @st.cache_data(ttl=86400, show_spinner=False)
 def fetch_daily_offers_v44(datum_str: str) -> dict:
     api_key = st.secrets.get("GEMINI_API_KEY", "")
@@ -137,4 +118,3 @@ def get_lokale_angebote(gewaehlte_maerkte: tuple = None):
 
 def get_filial_adressen(plz: str = "", radius_km: int = 5):
     return {m.lower(): m for m in ALLE_SUPERMAERKTE}, ""
-
