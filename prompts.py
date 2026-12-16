@@ -96,7 +96,7 @@ KUECHEN_MAP = {
     "Rumänische": "Plane authentische rumänische Gerichte (z.B. Ciorbă de perișoare / Fleischbällchensuppe, Sarmale / Krautwickel, Mămăligă cu brânză și smântână / Polenta mit Käse und Schmand, Tocăniță de pui / Hähnchenragout, Ardei umpluți / Gefüllte Paprika, Mititei-Pfanne) aus Zutaten deutscher Supermärkte.",
 }
 
-def baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_modus, vorrat_text, aktuelle_angebote, zero_waste_aktiv, ablaufende_zutaten):
+def baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_modus, vorrat_text, aktuelle_angebote, zero_waste_aktiv, ablaufende_zutaten, ausschluss=""):
     angebote_text = "\n".join(aktuelle_angebote)
     vorrat_info = vorrat_text.strip() if vorrat_text.strip() else "Keine zusätzlichen Vorräte angegeben."
     hat_foto_vorrat = "Auf Foto erkannt:" in vorrat_info
@@ -104,6 +104,11 @@ def baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_
         "\n- ZWINGENDE FOTO-VORRATS-REGEL: Alle unter 'Auf Foto erkannt:' genannten Lebensmittel SIND BEREITS ZU HAUSE VORHANDEN! "
         "Baue möglichst ALLE dieser erkannten Lebensmittel aktiv in die Rezepte der Woche ein, kennzeichne sie im Rezept exakt mit [Vorrat 📸 – 0,00 €] und setze sie NICHT auf die Einkaufsliste!"
         if hat_foto_vorrat
+        else ""
+    )
+    verbot_rule = (
+        f"\n- STRENGES VERBOT (ALLERGIEN / NICHT VERWENDEN): Verwende unter KEINEN Umständen folgende Zutaten: {ausschluss.strip()}!"
+        if ausschluss and ausschluss.strip()
         else ""
     )
 
@@ -134,7 +139,7 @@ def baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_
 
     return (
         f"{rolle} Erstelle einen {tage}-Tage-Speiseplan für {personen} Personen (Küche: {ernaehrung}).\n\n"
-        f"BUDGET- & MARKT-REGEL:\n{budget_rule}\n{modus}\n\n"
+        f"BUDGET- & MARKT-REGEL:\n{budget_rule}\n{modus}{verbot_rule}\n\n"
         f"KÜCHENSTIL:\n{stil}\n\n"
         f"VORHANDENE VORRÄTE ZU HAUSE (UNBEDINGT ZUERST VERBRAUCHEN!):\n- {vorrat_info}{foto_pflicht}\n\n"
         f"AKTUELLE SUPERMARKT-ANGEBOTE (nur diese gewählten Märkte für Zukäufe nutzen):\n{angebote_text}\n\n{zw}\n\n"
@@ -159,4 +164,3 @@ def baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_
         f"STRUKTUR TEIL 2 (Einkaufsliste fürs Handy):\n"
         f"Sortiere nach den gewählten Supermärkten (erfinde KEINE Straßen, Hausnummern oder PLZ!). Nutze Checkboxen (☐), Packungsgröße und Preis. Bereits vorhandene Foto- und Text-Vorräte gehören NICHT auf die Einkaufsliste!"
     )
-
