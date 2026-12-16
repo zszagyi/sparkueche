@@ -7,7 +7,6 @@ from helpers_extra import (
     get_store_badge_html,
     render_share_box,
 )
-import requests
 import streamlit as st
 
 ALLE_SUPERMAERKTE = [
@@ -23,30 +22,6 @@ ALLE_SUPERMAERKTE = [
     "Globus",
     "HIT",
 ]
-
-COUNTER_NS = "sparkueche_pro_de_live_v1"
-
-def get_total_visitors(increment: bool = False) -> int:
-    d = chr(46)
-    url = f"https://api{d}counterapi{d}dev/v1/{COUNTER_NS}/visits" + ("/up" if increment else "")
-    try:
-        r = requests.get(url, timeout=3)
-        if r.status_code == 200:
-            return int(r.json().get("count", 0))
-    except Exception:
-        pass
-    return 0
-
-def get_total_subscribers(increment: bool = False) -> int:
-    d = chr(46)
-    url = f"https://api{d}counterapi{d}dev/v1/{COUNTER_NS}/subscribers" + ("/up" if increment else "")
-    try:
-        r = requests.get(url, timeout=3)
-        if r.status_code == 200:
-            return int(r.json().get("count", 0))
-    except Exception:
-        pass
-    return 0
 
 def format_day_card(txt: str) -> str:
     txt = re.sub(r"\s*(\**(?:👨‍🍳\s*)?Zubereitung\s*:?\**)", r"\n\n\1", txt, flags=re.IGNORECASE)
