@@ -3,7 +3,7 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
-STRIPE_PAYMENT_LINK = "https://stripe.com"
+STRIPE_PAYMENT_LINK = "https://buy.stripe.com/test_3cI6ozarjgvE1dv0Jr24001"
 PRO_UNLOCK_CODE = "SPAR2026"
 PROMO_CODES = {"FREUNDE2026", "VIPZSOLT"}
 TRIAL_NS = "sparkueche_de_lock_2026"
