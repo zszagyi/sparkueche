@@ -27,7 +27,7 @@ def format_day_card(txt: str) -> str:
     txt = re.sub(r"\s*(\**(?:👨‍🍳\s*)?Zubereitung\s*:?\**)", r"\n\n\1", txt, flags=re.IGNORECASE)
     return re.sub(r"\s*(\**(?:🛒\s*)?Zutaten.*?:?\**)", r"\n\n\1", txt, flags=re.IGNORECASE).strip()
 
-def render_wochenplan_mit_bildern(plan_text: str):
+def render_wochenplan_mit_bildern(plan_text: str, on_swap_day=None):
     clean_plan = re.sub(r"\[IMG:\s*.*?\]", "", plan_text).strip()
     if "---TAG_START---" not in clean_plan:
         st.markdown(format_day_card(clean_plan.replace("---BILANZ_START---", "\n\n")))
@@ -35,43 +35,65 @@ def render_wochenplan_mit_bildern(plan_text: str):
     parts = clean_plan.split("---TAG_START---")
     if parts[0].strip():
         st.markdown(parts[0].strip())
-    for raw_part in parts[1:]:
+    for day_idx, raw_part in enumerate(parts[1:], start=1):
         if "---BILANZ_START---" in raw_part:
             day_txt, bilanz_txt = raw_part.split("---BILANZ_START---", 1)
             if day_txt.strip():
                 with st.container(border=True):
                     st.markdown(format_day_card(day_txt))
+                    if on_swap_day and st.button(f"🔄 Tag {day_idx} austauschen", key=f"btn_swap_day_{day_idx}"):
+                        on_swap_day(day_idx, day_txt.strip())
             if bilanz_txt.strip():
                 with st.container(border=True):
                     st.markdown(bilanz_txt.strip())
         elif raw_part.strip():
             with st.container(border=True):
                 st.markdown(format_day_card(raw_part))
+                if on_swap_day and st.button(f"🔄 Tag {day_idx} austauschen", key=f"btn_swap_day_{day_idx}"):
+                    on_swap_day(day_idx, raw_part.strip())
 
 def render_einkaufsliste_mit_logos(liste_text: str):
-    html_out = (
-        '<div style="background:#FFFFFF; padding:16px; border-radius:12px;'
-        ' border:1px solid #E0E0E0; font-family:sans-serif; line-height:1.7;">'
-    )
-    for raw in liste_text.split("\n"):
-        line = raw.strip()
-        if not line:
-            continue
-        hdr = line.replace("**", "").replace("### ", "").replace("## ", "").replace("# ", "").lstrip("-*• ")
-        badge = get_store_badge_html(hdr)
-        if badge and "☐" not in line and "[ ]" not in line and "€" not in line:
-            html_out += (
-                '<div style="margin-top:14px; margin-bottom:6px; padding-bottom:6px;'
-                ' border-bottom:1px solid #EEE; display:flex; align-items:center;'
-                f' flex-wrap:wrap;">{badge}<strong style="font-size:15px;'
-                f' color:#111;">{hdr}</strong></div>'
-            )
-        else:
-            html_out += (
-                '<div style="padding-left:6px; font-size:14px; color:#333;'
-                f' margin-bottom:3px;">{line.replace("**", "")}</div>'
-            )
-    st.html(html_out + "</div>")
+    tab_view, tab_check = st.tabs(["🏪 Übersicht mit Logos", "☑️ Interaktiv abhaken"])
+    with tab_view:
+        html_out = (
+            '<div style="background:#FFFFFF; padding:16px; border-radius:12px;'
+            ' border:1px solid #E0E0E0; font-family:sans-serif; line-height:1.7;">'
+        )
+        for raw in liste_text.split("\n"):
+            line = raw.strip()
+            if not line:
+                continue
+            hdr = line.replace("**", "").replace("### ", "").replace("## ", "").replace("# ", "").lstrip("-*• ")
+            badge = get_store_badge_html(hdr)
+            if badge and "☐" not in line and "[ ]" not in line and "€" not in line:
+                html_out += (
+                    '<div style="margin-top:14px; margin-bottom:6px; padding-bottom:6px;'
+                    ' border-bottom:1px solid #EEE; display:flex; align-items:center;'
+                    f' flex-wrap:wrap;">{badge}<strong style="font-size:15px;'
+                    f' color:#111;">{hdr}</strong></div>'
+                )
+            else:
+                html_out += (
+                    '<div style="padding-left:6px; font-size:14px; color:#333;'
+                    f' margin-bottom:3px;">{line.replace("**", "")}</div>'
+                )
+        st.html(html_out + "</div>")
+
+    with tab_check:
+        item_idx = 0
+        for raw in liste_text.split("\n"):
+            line = raw.strip()
+            if not line:
+                continue
+            hdr = line.replace("**", "").replace("### ", "").replace("## ", "").replace("# ", "").lstrip("-*• ")
+            badge = get_store_badge_html(hdr)
+            if badge and "☐" not in line and "[ ]" not in line and "€" not in line:
+                st.markdown(f"**{hdr}**")
+            else:
+                clean_item = line.replace("**", "").lstrip("-*•☐[] ").strip()
+                if clean_item:
+                    item_idx += 1
+                    st.checkbox(clean_item, key=f"shop_chk_{item_idx}_{hash(clean_item) % 100000}")
 
 @st.cache_data(ttl=86400, show_spinner=False)
 def fetch_daily_offers_v44(datum_str: str) -> dict:
