@@ -6,8 +6,6 @@ from helpers import (
     ALLE_SUPERMAERKTE,
     erstelle_pdf,
     get_lokale_angebote,
-    get_total_subscribers,
-    get_total_visitors,
     render_einkaufsliste_mit_logos,
     render_share_box,
     render_wochenplan_mit_bildern,
@@ -141,23 +139,6 @@ with st.sidebar.expander(f"🏷️ Aktuelle Angebote ({len(aktuelle_angebote)} T
   for angebot in aktuelle_angebote:
     st.write(f"• {angebot}")
   st.caption("ℹ️ *Hinweis: Für die angegebenen Preise übernehmen wir keine Haftung. Je nach Bundesland, Region und Filiale können Abweichungen auftreten.*")
-
-if "besucher_gezaehlt" not in st.session_state:
-  st.session_state.besucher_gezaehlt = True
-  is_new_visit = True
-else:
-  is_new_visit = False
-
-is_new_sub = False
-if st.session_state.is_pro and not st.session_state.get("is_promo") and not st.session_state.get("sub_gezaehlt"):
-  st.session_state.sub_gezaehlt = True
-  is_new_sub = True
-
-gesamt_besucher = get_total_visitors(is_new_visit)
-gesamt_abonnenten = get_total_subscribers(is_new_sub)
-st.sidebar.divider()
-st.sidebar.caption(f"👁️ Seitenaufrufe gesamt: **{gesamt_besucher}**")
-st.sidebar.caption(f"⭐ PRO-Nutzer gesamt: **{gesamt_abonnenten}**")
 
 if "ergebnis" not in st.session_state:
   st.session_state.ergebnis = None
