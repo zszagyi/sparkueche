@@ -6,10 +6,10 @@ from helpers import (
     ALLE_SUPERMAERKTE,
     erstelle_pdf,
     get_lokale_angebote,
-    render_einkaufsliste_mit_logos,
     render_share_box,
     render_wochenplan_mit_bildern,
 )
+from helpers_extra import get_store_badge_html
 from PIL import Image
 from pro_gate import (
     PRO_UNLOCK_CODE,
@@ -25,6 +25,20 @@ import streamlit as st
 st.set_page_config(page_title="SparKüche PRO – Wochenplaner & Angebots-Finder", page_icon="🛒", layout="wide")
 APP_URL = "https://sparkueche-de." + "streamlit.app/"
 init_pro_state()
+
+def render_einkaufsliste_mit_logos(liste_text: str):
+  html_out = '<div style="background:#FFFFFF; padding:16px; border-radius:12px; border:1px solid #E0E0E0; font-family:sans-serif; line-height:1.7;">'
+  for raw in liste_text.split("\n"):
+    line = raw.strip()
+    if not line:
+      continue
+    hdr = line.replace("**", "").replace("### ", "").replace("## ", "").replace("# ", "").lstrip("-*• ")
+    badge = get_store_badge_html(hdr)
+    if badge and "☐" not in line and "[ ]" not in line and "€" not in line:
+      html_out += f'<div style="margin-top:14px; margin-bottom:6px; padding-bottom:6px; border-bottom:1px solid #EEE; display:flex; align-items:center; flex-wrap:wrap;">{badge}<strong style="font-size:15px; color:#111;">{hdr}</strong></div>'
+    else:
+      html_out += f'<div style="padding-left:6px; font-size:14px; color:#333; margin-bottom:3px;">{line.replace("**", "")}</div>'
+  st.html(html_out + "</div>")
 
 st.markdown("""
 <style>
