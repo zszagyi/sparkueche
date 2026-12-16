@@ -109,17 +109,35 @@ ernaehrung = st.sidebar.selectbox("Küche / Ernährungsweise:", [
     "Chinesische Küche (中华料理)", "Bosnische Küche (Bosanska kuhinja)", "Rumänische Küche (Bucătăria românească)",
     "Vegetarisch", "Schnelle Küche (max. 30 Min.)", "Laktosefrei",
 ])
+ausschluss_zutaten = st.sidebar.text_input("🚫 Allergien / Nicht verwenden (optional):", value="", placeholder="z. B. ohne Schwein, keine Pilze, Nüsse")
+
 st.sidebar.divider()
 st.sidebar.subheader("💰 Budget & Supermärkte")
 budget_limit = st.sidebar.slider("Maximales Wochenbudget für Einkäufe (€):", min_value=10, max_value=150, value=35, step=5)
 
 st.sidebar.markdown("**🛒 Supermärkte auswählen (abhaken):**")
 default_checked = {"REWE", "Lidl", "ALDI", "Kaufland", "EDEKA", "PENNY", "Netto"}
+for m in ALLE_SUPERMAERKTE:
+  if f"chk_markt_{m}" not in st.session_state:
+    st.session_state[f"chk_markt_{m}"] = (m in default_checked)
+
+q_col1, q_col2 = st.sidebar.columns(2)
+with q_col1:
+  if st.button("✅ Alle", key="btn_all_markets", use_container_width=True):
+    for m in ALLE_SUPERMAERKTE:
+      st.session_state[f"chk_markt_{m}"] = True
+    st.rerun()
+with q_col2:
+  if st.button("❌ Keine", key="btn_no_markets", use_container_width=True):
+    for m in ALLE_SUPERMAERKTE:
+      st.session_state[f"chk_markt_{m}"] = False
+    st.rerun()
+
 gewaehlte_maerkte = []
 sb_cols = st.sidebar.columns(2)
 for idx, markt in enumerate(ALLE_SUPERMAERKTE):
   with sb_cols[idx % 2]:
-    if st.checkbox(markt, value=(markt in default_checked), key=f"chk_markt_{markt}"):
+    if st.checkbox(markt, key=f"chk_markt_{markt}"):
       gewaehlte_maerkte.append(markt)
 
 if not gewaehlte_maerkte:
@@ -237,6 +255,42 @@ with col2:
     zero_waste_aktiv = st.checkbox("Strikten Reste-Retter-Modus aktivieren", value=True, help="Plant automatisch ein zweites Gericht für angebrochene Packungen ein!")
     ablaufende_zutaten = st.text_input("Zutaten, die dringend weg müssen (optional):", value="", placeholder="z. B. halber Becher Schmand, 2 Tomaten")
     st.info(f"💰 **Budget-Limit:** max. {budget_limit} € • **Märkte:** {', '.join(gewaehlte_maerkte)}")
+def swap_single_day(day_num: int, old_day_text: str):
+  try:
+    with st.spinner(f"🔄 Erstelle neues Gericht für Tag {day_num}..."):
+      client = genai.Client(api_key=api_key)
+      swap_prompt = (
+          f"Ersetze dieses eine Tagesgericht (Tag {day_num}) durch ein ANDERES passendes Gericht für {personen} Personen "
+          f"(Küche: {ernaehrung}, Märkte: {', '.join(gewaehlte_maerkte)}, Ausschluss: {ausschluss_zutaten or 'keine'}).\n"
+          f"Bisheriges Gericht:\n{old_day_text}\n\n"
+          f"Behalte EXAKT dieses Format bei (ohne ---TAG_START--- am Anfang):\n"
+          f"### 🍽️ Tag {day_num}: [Neuer Gerichtname] | 💰 ca. X,XX € (ca. X,XX € / Person)\n"
+          f"**🛒 Zutaten ({personen} Personen):**\n- [Zutat mit Menge und Kennzeichnung [Vorrat – 0,00 €] / [Vorrat 📸 – 0,00 €] oder [Einkauf: Supermarkt – ca. X,XX €]]\n\n"
+          f"**👨‍🍳 Zubereitung:**\n[Schritt-für-Schritt Anleitung in 3–4 klaren Sätzen]"
+      )
+      jeloltek = get_fast_gemini_models(api_key) or ["gemini-2.5-flash", "gemini-flash-latest"]
+      new_day = ""
+      for mn in dict.fromkeys(jeloltek[:3]):
+        try:
+          r = client.models.generate_content(model=mn, contents=[swap_prompt])
+          if r.text and r.text.strip():
+            new_day = r.text.strip().replace("---TAG_START---", "").strip()
+            break
+        except Exception:
+          continue
+      if new_day and st.session_state.ergebnis:
+        parts = st.session_state.ergebnis.split("---TAG_START---")
+        if 1 <= day_num < len(parts):
+          if "---BILANZ_START---" in parts[day_num]:
+            _, bilanz_rest = parts[day_num].split("---BILANZ_START---", 1)
+            parts[day_num] = f"\n{new_day}\n\n---BILANZ_START---{bilanz_rest}"
+          else:
+            parts[day_num] = f"\n{new_day}\n\n"
+          st.session_state.ergebnis = "---TAG_START---".join(parts)
+          st.rerun()
+  except Exception as err:
+    st.error(f"Austausch fehlgeschlagen: {err}")
+
 can_generate = st.session_state.is_pro or (st.session_state.free_uses < 1)
 
 if not can_generate:
@@ -252,7 +306,7 @@ else:
       else:
         kombinált_vorrat = vorrat_text
 
-      prompt = baue_prompt("Deutschland", 5, tage, personen, ernaehrung, budget_limit, einkaufs_modus, kombinált_vorrat, aktuelle_angebote, zero_waste_aktiv, ablaufende_zutaten)
+      prompt = baue_prompt("Deutschland", 5, tage, personen, ernaehrung, budget_limit, einkaufs_modus, kombinált_vorrat, aktuelle_angebote, zero_waste_aktiv, ablaufende_zutaten, ausschluss_zutaten)
       jeloltek = get_fast_gemini_models(api_key) or ["gemini-2.5-flash", "gemini-flash-latest"]
       fast_cfg = types.GenerateContentConfig(temperature=0.7, thinking_config=types.ThinkingConfig(thinking_budget=0))
       live_box = st.empty()
@@ -296,7 +350,7 @@ if st.session_state.ergebnis:
   res_col1, res_col2 = st.columns((2, 1))
   with res_col1:
     st.subheader("🍽️ Dein persönlicher Wochenplan, Mengen & Preiskalkulation")
-    render_wochenplan_mit_bildern(st.session_state.ergebnis)
+    render_wochenplan_mit_bildern(st.session_state.ergebnis, on_swap_day=swap_single_day)
   with res_col2:
     st.subheader("📱 3. Einkaufsliste & PDF-Export")
     st.info("Schicke dir die Liste per WhatsApp oder drucke den gesamten Wochenplan für den Kühlschrank aus!")
