@@ -227,32 +227,37 @@ with col1:
             img_parts = []
             for im in fixed_images:
               im_copy = im.copy()
-              im_copy.thumbnail((1280, 1280))
+              im_copy.thumbnail((768, 768))
               buf = io.BytesIO()
-              im_copy.save(buf, format="JPEG", quality=85)
+              im_copy.save(buf, format="JPEG", quality=70)
               img_parts.append(types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg"))
 
             vision_prompt = (
-                "Analysiere diese Fotos ganz genau. Welche essbaren Lebensmittel, Zutaten, Getränke oder Verpackungen sind darauf zu sehen? "
-                "Antworte auf Deutsch:\n"
-                "- Wenn KEINE Lebensmittel auf dem Foto zu sehen sind (z.B. Personen, Tiere, Landschaft, leerer Kühlschrank, Gegenstände), "
-                "antworte NUR mit dem exakten Wort: KEINE_LEBENSMITTEL\n"
-                "- Wenn Lebensmittel zu sehen sind, liste sie kurz und präzise mit Komma getrennt auf (z.B. 4 Eier, Milch, Gouda-Käse, 3 Tomaten, Schmand)."
+                "Liste alle essbaren Lebensmittel/Getränke auf den Fotos kurz auf Deutsch mit Komma getrennt auf. "
+                "Falls KEINE Lebensmittel zu sehen sind, antworte NUR mit: KEINE_LEBENSMITTEL"
             )
-            vision_models = [m for m in (get_fast_gemini_models(api_key) or []) if "lite" not in m] + ["gemini-2.5-flash", "gemini-flash-latest"]
+            vision_models = (get_fast_gemini_models(api_key) or []) + ["gemini-flash-lite-latest", "gemini-flash-latest"]
+            fast_v_cfg = types.GenerateContentConfig(
+                temperature=0.1,
+                max_output_tokens=150,
+                thinking_config=types.ThinkingConfig(thinking_budget=0),
+            )
             res_txt = ""
-            for v_model in dict.fromkeys(vision_models):
-              try:
-                v_resp = v_client.models.generate_content(
-                    model=v_model,
-                    contents=img_parts + [vision_prompt],
-                    config=types.GenerateContentConfig(temperature=0.1),
-                )
-                if v_resp.text and v_resp.text.strip():
-                  res_txt = v_resp.text.strip()
-                  break
-              except Exception:
-                continue
+            for v_model in dict.fromkeys(vision_models[:4]):
+              for cfg in [fast_v_cfg, types.GenerateContentConfig(temperature=0.1, max_output_tokens=150)]:
+                try:
+                  v_resp = v_client.models.generate_content(
+                      model=v_model,
+                      contents=img_parts + [vision_prompt],
+                      config=cfg,
+                  )
+                  if v_resp.text and v_resp.text.strip():
+                    res_txt = v_resp.text.strip()
+                    break
+                except Exception:
+                  continue
+              if res_txt:
+                break
             st.session_state.foto_cache_key = cur_key
             st.session_state.foto_erkannt_text = res_txt
           except Exception:
