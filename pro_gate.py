@@ -6,7 +6,7 @@ import streamlit.components.v1 as components
 STRIPE_PAYMENT_LINK = "https://stripe.com"
 PRO_UNLOCK_CODE = "SPAR2026"
 PROMO_CODES = {"FREUNDE2026", "VIPZSOLT"}
-TRIAL_NS = "sparkueche_pro_trial_guard_v1"
+TRIAL_NS = "sparkueche_de_lock_2026"
 
 @st.cache_resource
 def get_server_store():
@@ -19,16 +19,12 @@ def get_client_ip_hash() -> str:
             hdrs.get("X-Forwarded-For", "")
             or hdrs.get("X-Real-Ip", "")
             or hdrs.get("Cf-Connecting-Ip", "")
+            or hdrs.get("True-Client-Ip", "")
         )
         if ip:
             first_ip = ip.split(",")[0].strip()
             if first_ip:
                 return hashlib.sha256(first_ip.encode("utf-8")).hexdigest()[:24]
-        ua = hdrs.get("User-Agent", "")
-        lang = hdrs.get("Accept-Language", "")
-        raw = f"{ua}|{lang}"
-        if raw != "|":
-            return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
     except Exception:
         pass
     return ""
@@ -41,7 +37,7 @@ def check_cloud_trial_used(ip_hash: str) -> bool:
         return True
     try:
         d = chr(46)
-        r = requests.get(f"https://api{d}counterapi{d}dev/v1/{TRIAL_NS}/u_{ip_hash}", timeout=2)
+        r = requests.get(f"https://api{d}counterapi{d}dev/v1/{TRIAL_NS}/k_{ip_hash}", timeout=3)
         if r.status_code == 200 and int(r.json().get("count", 0)) >= 1:
             store["used_ips"].add(ip_hash)
             return True
@@ -56,7 +52,7 @@ def mark_cloud_trial_used(ip_hash: str):
     store["used_ips"].add(ip_hash)
     try:
         d = chr(46)
-        requests.get(f"https://api{d}counterapi{d}dev/v1/{TRIAL_NS}/u_{ip_hash}/up", timeout=2)
+        requests.get(f"https://api{d}counterapi{d}dev/v1/{TRIAL_NS}/k_{ip_hash}/up", timeout=3)
     except Exception:
         pass
 
@@ -100,32 +96,38 @@ def init_pro_state():
         else:
             st.session_state.free_uses = 0
 
-    js_sync = """
-    <script>
-    (function() {
-      try {
-        const url = new URL(window.parent.location.href);
-        const savedPro = localStorage.getItem('sparkueche_pro_code');
-        const savedTrial = localStorage.getItem('sparkueche_trial_used');
-        const curPro = url.searchParams.get('pro');
-        const curTrial = url.searchParams.get('trial');
+    py_pro = "VIPZSOLT" if st.session_state.get("is_promo") else (PRO_UNLOCK_CODE if st.session_state.get("is_pro") else "")
+    py_trial = "1" if st.session_state.get("free_uses", 0) >= 1 else ""
 
-        if (curPro) {
-          localStorage.setItem('sparkueche_pro_code', curPro);
-        } else if (savedPro) {
+    js_sync = f"""
+    <script>
+    (function() {{
+      try {{
+        const pyPro = "{py_pro}";
+        const pyTrial = "{py_trial}";
+        const url = new URL(window.parent.location.href);
+
+        if (pyPro) {{
+          localStorage.setItem('sk_pro_v2', pyPro);
+        }}
+        if (pyTrial === "1") {{
+          localStorage.setItem('sk_trial_v2', '1');
+        }}
+
+        const savedPro = localStorage.getItem('sk_pro_v2');
+        const savedTrial = localStorage.getItem('sk_trial_v2');
+
+        if (!pyPro && savedPro) {{
           url.searchParams.set('pro', savedPro);
           window.parent.location.replace(url.toString());
           return;
-        }
-
-        if (curTrial === 'used') {
-          localStorage.setItem('sparkueche_trial_used', '1');
-        } else if (savedTrial === '1' && !savedPro) {
+        }}
+        if (!pyPro && pyTrial !== "1" && savedTrial === "1") {{
           url.searchParams.set('trial', 'used');
           window.parent.location.replace(url.toString());
-        }
-      } catch (e) {}
-    })();
+        }}
+      }} catch (e) {{}}
+    }})();
     </script>
     """
     components.html(js_sync, height=0, width=0)
