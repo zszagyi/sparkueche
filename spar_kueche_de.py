@@ -10,7 +10,7 @@ from helpers import (
     render_wochenplan_mit_bildern,
 )
 from helpers_extra import get_store_badge_html
-from PIL import Image
+from PIL import Image, ImageOps
 from pro_gate import (
     PRO_UNLOCK_CODE,
     init_pro_state,
@@ -102,7 +102,8 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 if st.session_state.is_pro and not st.session_state.get("is_promo"):
-  st.success(f"🎉 **SparKüche PRO ist freigeschaltet!** Notiere dir deinen persönlichen Freischalt-Code für alle deine Geräte: **`{PRO_UNLOCK_CODE}`**")
+  eigener_code = st.session_state.get("personal_pro_code") or PRO_UNLOCK_CODE
+  st.success(f"🎉 **SparKüche PRO ist freigeschaltet!** Notiere dir deinen persönlichen, IP-gebundenen Freischalt-Code: **`{eigener_code}`**")
 
 render_app_install_guide()
 api_key = st.secrets["GEMINI_API_KEY"]
@@ -205,10 +206,18 @@ with col1:
     uploaded_files = st.file_uploader("Fotos vom Kühlschrank, Vorratsschrank oder Kassenbon hochladen:", type=["jpg", "jpeg", "png"], accept_multiple_files=True)
     if uploaded_files:
       st.caption(f"✅ {len(uploaded_files)} Foto(s) ausgewählt")
-      img_cols = st.columns(min(len(uploaded_files), 3))
-      for idx, file in enumerate(uploaded_files):
+      fixed_images = []
+      for f in uploaded_files:
+        f.seek(0)
+        im = ImageOps.exif_transpose(Image.open(f))
+        if im.mode != "RGB":
+          im = im.convert("RGB")
+        fixed_images.append(im)
+
+      img_cols = st.columns(min(len(fixed_images), 3))
+      for idx, im in enumerate(fixed_images):
         with img_cols[idx % 3]:
-          st.image(file, use_container_width=True)
+          st.image(im, use_container_width=True)
 
       cur_key = "_".join(f"{f.name}_{f.size}" for f in uploaded_files)
       if st.session_state.foto_cache_key != cur_key:
@@ -216,14 +225,11 @@ with col1:
           try:
             v_client = genai.Client(api_key=api_key)
             img_parts = []
-            for f in uploaded_files:
-              f.seek(0)
-              img = Image.open(f)
-              if img.mode != "RGB":
-                img = img.convert("RGB")
-              img.thumbnail((1280, 1280))
+            for im in fixed_images:
+              im_copy = im.copy()
+              im_copy.thumbnail((1280, 1280))
               buf = io.BytesIO()
-              img.save(buf, format="JPEG", quality=85)
+              im_copy.save(buf, format="JPEG", quality=85)
               img_parts.append(types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg"))
 
             vision_prompt = (
