@@ -76,7 +76,6 @@ def render_einkaufsliste_mit_logos(liste_text: str):
                 f' margin-bottom:3px;">{line.replace("**", "")}</div>'
             )
     st.html(html_out + "</div>")
-
 @st.cache_data(ttl=86400, show_spinner=False)
 def fetch_daily_offers_v44(datum_str: str) -> dict:
     api_key = st.secrets.get("GEMINI_API_KEY", "")
@@ -138,3 +137,4 @@ def get_lokale_angebote(gewaehlte_maerkte: tuple = None):
 
 def get_filial_adressen(plz: str = "", radius_km: int = 5):
     return {m.lower(): m for m in ALLE_SUPERMAERKTE}, ""
+
