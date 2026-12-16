@@ -347,15 +347,16 @@ else:
       if not sikerult:
         raise RuntimeError(f"Fehler: {utolso_hiba}")
 
-      if not st.session_state.is_pro:
-        st.session_state.free_uses += 1
-        sync_browser_storage()
-
       if "---LISTE_START---" in volle_antwort:
         resz_elso, resz_masodik = volle_antwort.split("---LISTE_START---", 1)
         st.session_state.ergebnis, st.session_state.einkaufsliste = resz_elso.strip(), resz_masodik.strip()
       else:
         st.session_state.ergebnis = st.session_state.einkaufsliste = volle_antwort
+
+      if not st.session_state.is_pro:
+        st.session_state.free_uses += 1
+        sync_browser_storage()
+        st.rerun()
     except Exception as e:
       st.error(f"Es ist ein Fehler aufgetreten: {e}")
 
