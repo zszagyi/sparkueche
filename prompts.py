@@ -164,3 +164,4 @@ def baue_prompt(plz, radius, tage, personen, ernaehrung, budget_limit, einkaufs_
         f"STRUKTUR TEIL 2 (Einkaufsliste fürs Handy):\n"
         f"Sortiere nach den gewählten Supermärkten (erfinde KEINE Straßen, Hausnummern oder PLZ!). Nutze Checkboxen (☐), Packungsgröße und Preis. Bereits vorhandene Foto- und Text-Vorräte gehören NICHT auf die Einkaufsliste!"
     )
+
